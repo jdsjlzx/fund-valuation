@@ -1296,7 +1296,7 @@ function quoteMarketKey(symbol) {
 function closedQuoteCacheKey(symbol, quote) {
   if (!quote || !quote.sessionDate || quote.marketState === 'REGULAR') return null;
   const mk = quoteMarketKey(symbol);
-  if (!mk || marketSessionState(mk) === 'REGULAR') return null;
+  if (!mk || marketSessionState(mk) === 'REGULAR' || (mk === 'CN' && marketPhase(mk) === 'PRE')) return null;
   return `${symbol}:${quote.sessionDate}:${quote.marketState}`;
 }
 
@@ -1308,7 +1308,7 @@ function closedQuoteCacheValidForToday(entry, marketKey) {
 
 function getClosedCachedQuote(symbol) {
   const mk = quoteMarketKey(symbol);
-  if (!mk || marketSessionState(mk) === 'REGULAR') return null;
+  if (!mk || marketSessionState(mk) === 'REGULAR' || (mk === 'CN' && marketPhase(mk) === 'PRE')) return null;
   const entry = closedQuoteCache.get(symbol);
   if (!closedQuoteCacheValidForToday(entry, mk)) {
     closedQuoteCache.delete(symbol);
@@ -1548,8 +1548,10 @@ function parseSinaResponse(text, requestedSymbols) {
       const ticker = id.slice(2);
       const symbol = id === 'sh000001' && symMap.has('SSE') ? symMap.get('SSE') : symMap.get(ticker) || ticker;
       const prevClose = parseFloat(fields[2]);
-      const price     = parseFloat(fields[3]);
-      if (isNaN(price) || isNaN(prevClose) || prevClose <= 0) continue;
+      const currentPrice = parseFloat(fields[3]);
+      if (!Number.isFinite(currentPrice) || currentPrice < 0 || !Number.isFinite(prevClose) || prevClose <= 0) continue;
+      // 盘前重置或停牌时现价 0 表示无成交，不能据此算出 -100%。
+      const price = currentPrice === 0 ? prevClose : currentPrice;
       const chgPct = ((price - prevClose) / prevClose) * 100;
       // fields[30] = 该报价所属交易日；不是今天即休市（节假日/周末）
       map[symbol] = withTradingDay({
@@ -1644,6 +1646,42 @@ function alpacaConfig() {
 }
 const ALPACA_OVERNIGHT_CACHE = new Map();   // symbols → { ts, map }
 const ALPACA_TTL_MS = 10_000;
+
+// ── Alpaca 盘口中价历史（夜盘成交锚的漂移修正用）──
+// 夜盘的「现价」有两个口径：真实成交（雪球/富途显示，~15-20 分钟一批）和
+// 实时指示盘口（Alpaca 免费档，实时但中价在 0.5% 宽的 spread 里抖动、且系统性
+// 偏离成交价 ~0.15%）。用户盯着富途，页面必须跟「成交」口径对齐：
+//   估值 = 最近一笔成交锚 + 锚点之后的盘口中价增量（同源、实时、无 β 假设）。
+// 因此每次拉到 Alpaca 快照都记录 {报价时间, 中价}，漂移时取锚点时刻的中价算价格比。
+const ALPACA_MID_HIST = new Map();          // sym → [{ ts, price }]
+const ALPACA_MID_HIST_TTL_MS = 8 * 60 * 60_000;
+const ALPACA_MID_HIST_MIN_GAP_MS = 60_000;
+function recordAlpacaMid(sym, price, ts) {
+  if (!(Number.isFinite(price) && price > 0)) return;
+  const arr = ALPACA_MID_HIST.get(sym) || [];
+  const t = Number.isFinite(ts) ? ts : Date.now();
+  const last = arr[arr.length - 1];
+  // 60 秒降采样，间隔内直接丢弃（同 SINA_FUTURES_HIST 的教训：替换会退化成 1 条）
+  if (!last || t - last.ts >= ALPACA_MID_HIST_MIN_GAP_MS) arr.push({ ts: t, price });
+  while (arr.length && Date.now() - arr[0].ts > ALPACA_MID_HIST_TTL_MS) arr.shift();
+  ALPACA_MID_HIST.set(sym, arr);
+}
+// 盘口中价自 sinceMs 以来的涨跌（百分比，价格比）。中价超过 2 分钟没更新视为
+// 数据源失效（夜盘时段本应 10 秒一拉），返回 null 让调用方退回 NQ 增量。
+function alpacaMidDelta(sym, sinceMs) {
+  if (!sym || !Number.isFinite(sinceMs)) return null;
+  const hist = ALPACA_MID_HIST.get(sym) || [];
+  if (!hist.length) return null;
+  const last = hist[hist.length - 1];
+  if (!last || Date.now() - last.ts > 120_000) return null;
+  let anchor = null;
+  for (let i = hist.length - 1; i >= 0; i--) {
+    if (hist[i].ts <= sinceMs) { anchor = hist[i]; break; }
+  }
+  if (!anchor) anchor = hist[0];   // 重启兜底：用最早一条，误差只剩空档段
+  if (!(anchor.price > 0) || !(last.price > 0)) return null;
+  return (last.price / anchor.price - 1) * 100;
+}
 // 返回 Map<symbol, { price, at, bid, ask }>。取买卖中价当「当前夜盘价」：
 // 免费套餐的 quote 是实时指示价，成交要延迟 15 分钟，用成交价会倒退。
 async function fetchAlpacaOvernight(symbols) {
@@ -1679,6 +1717,7 @@ async function fetchAlpacaOvernight(symbols) {
       map.set(sym, { price, at: Number.isFinite(ts) ? ts : null, bid, ask });
     }
     ALPACA_OVERNIGHT_CACHE.set(key, { ts: Date.now(), map });
+    for (const [sym, v] of map) recordAlpacaMid(sym, v.price, v.at || Date.now());
     return map;
   } catch (e) {
     console.error('[alpaca]', e.message);
@@ -1707,6 +1746,7 @@ function computeOvernightQuote({
   overnightSessionStart,
   esDelta,
   nqDelta,
+  driftSince,
 }) {
   const now = Date.now();
   const isEtf = !!FUTURES_PROXY[symbol];
@@ -1729,25 +1769,31 @@ function computeOvernightQuote({
   const latest = candidates[0];
   let selected = latest && now - latest.at <= maxLag ? latest : null;
   let stale = false;
-  // 雪球夜盘 ~20 分钟一批推送，锚点成交价会滞后于真实盘口；
-  // 用「锚点之后的期货增量」修正（QQQ/SPY 与 NQ/ES β≈1；增量口径自洽）。
-  // 增量必须用期货「价格比」算：新浪 hf_NQ 的 chgPct 以昨结算为基准，而昨结算
-  // 在 17:00 ET 结算后会滚动到当日结算，chgPct 会整体跳一个当日涨跌幅
-  // （11-11 实测：NQ 真实 -0.59%，新浪 chgPct 只有 +0.02%）。
-  // 价格比与基准无关，任何时候都成立。
+  // 雪球夜盘 ~20 分钟一批推送，锚点成交价会滞后于真实盘口，用「锚点之后的增量」修正。
+  // 锚必须是真实成交（雪球/雪球扩展/Yahoo），不能用 Alpaca 指示盘口做锚：
+  // 免费档 latestQuote 实时但中价在 0.5% 宽的 spread 里抖动、系统性偏离成交价
+  // ~0.15%，若让它做锚（永远比成交批次新）页面就和富途永远对不上（11-17 实测）。
+  // 盘口中价的正确用法是「增量」：同源、实时、无 β 假设。增量来源择优：
+  //   ① driftSince（Alpaca 中价自锚点起的增量，首选）
+  //   ② NQ 期货价格比增量（无 Alpaca 历史时兜底；QQQ/SPY 与 NQ β≈1）
+  // 期货增量必须用「价格比」算：新浪 hf_NQ 的 chgPct 以昨结算为基准，昨结算在
+  // 17:00 ET 结算后滚动，跨该时点做差会凭空多出当日涨跌幅。价格比任何时候成立。
   const futSym = isEtf ? FUTURES_PROXY[symbol] : null;
-  if (latest && futSym && etfFut && inSession(etfFut.sourceTimeMs)
-    && now - etfFut.sourceTimeMs <= XUEQIU_ETF_MAX_LAG_MS
-    && now - latest.at > DRIFT_MIN_MS && now - latest.at <= DRIFT_ANCHOR_MAX_MS) {
+  const tradeAnchor = candidates.find(c => c.source !== 'alpaca');
+  let drift = null;
+  if (tradeAnchor && typeof driftSince === 'function') drift = driftSince(tradeAnchor.at);
+  if (drift == null && tradeAnchor && futSym && etfFut && inSession(etfFut.sourceTimeMs)
+    && now - etfFut.sourceTimeMs <= XUEQIU_ETF_MAX_LAG_MS) {
     // 锚点即使超出常规采信窗（30 分钟）也优先「锚定 + 漂移」，
     // 因为退回纯期货估算要把基准从收盘换成结算，误差比漂移大得多。
-    const delta = futuresDeltaSince(futSym, latest.at, etfFut.price);
-    if (delta != null) {
-      const chg = latest.chg + delta;
-      selected = { source: 'xueqiu-drift', chg,
-        price: closeForOvernight > 0 ? closeForOvernight * (1 + chg / 100) : null, at: now };
-      stale = false;
-    }
+    drift = futuresDeltaSince(futSym, tradeAnchor.at, etfFut.price);
+  }
+  if (tradeAnchor && drift != null
+    && now - tradeAnchor.at > DRIFT_MIN_MS && now - tradeAnchor.at <= DRIFT_ANCHOR_MAX_MS) {
+    const chg = tradeAnchor.chg + drift;
+    selected = { source: 'xueqiu-drift', chg,
+      price: closeForOvernight > 0 ? closeForOvernight * (1 + chg / 100) : null, at: now };
+    stale = false;
   }
   // 纯期货估算（Alpaca 不可用时的兜底）。分两种时段，基准完全不同：
   //  平日夜盘：20:00 ET 起算 → 「ETF 盘后涨幅(16:00–20:00) + 期货自 20:00 起的增量」。
@@ -1795,6 +1841,10 @@ function computeOvernightQuote({
     overnightStale: stale || source === 'unavailable',
     overnightAsOf: at,
     overnightLagMin: at != null ? Math.max(0, Math.floor((now - at) / 60000)) : null,
+    // 实时盘口（Alpaca 免费档指示报价）：无论估值走哪个来源都透出，
+    // 让「页面估值 vs 富途成交价」的差能对着盘口解释——挂单请看盘口，别看现价。
+    overnightBid: Number.isFinite(alpaca?.bid) ? alpaca.bid : null,
+    overnightAsk: Number.isFinite(alpaca?.ask) ? alpaca.ask : null,
   };
 }
 
@@ -2127,6 +2177,7 @@ app.get('/api/quotes', async (req, res) => {
             overnightSessionStart,
             esDelta,
             nqDelta,
+            driftSince: (at) => alpacaMidDelta(em.symbol, at),
           }),
           marketState: 'OVERNIGHT',
           closePrice: closeForOvernight,
@@ -2212,6 +2263,7 @@ app.get('/api/quotes', async (req, res) => {
             overnightSessionStart,
             esDelta,
             nqDelta,
+            driftSince: (at) => alpacaMidDelta(q.symbol, at),
           }),
           marketState: 'OVERNIGHT',
           closePrice: closeForOvernight,
@@ -3098,9 +3150,10 @@ async function fetchTencentEtfQuote(symbol) {
   const m = txt.match(/="([^"]+)"/);
   if (!m) return null;
   const f = m[1].split('~');
-  const price = parseFloat(f[3]);
+  const currentPrice = parseFloat(f[3]);
   const prevClose = parseFloat(f[4]);
-  if (!isFinite(price) || !isFinite(prevClose) || prevClose <= 0) return null;
+  if (!Number.isFinite(currentPrice) || currentPrice < 0 || !Number.isFinite(prevClose) || prevClose <= 0) return null;
+  const price = currentPrice === 0 ? prevClose : currentPrice;
   const ts = (f[30] || '').trim();
   return {
     symbol,

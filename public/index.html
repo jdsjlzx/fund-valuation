@@ -3554,9 +3554,17 @@ function etfHeroHtml() {
     const at = qqq.overnightAsOf;
     const time = Number.isFinite(at) ? new Date(at).toLocaleTimeString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false, hour: '2-digit', minute: '2-digit' }) : '';
     const lag = Number.isFinite(at) ? Math.max(0, Math.floor((Date.now() - at) / 60000)) : null;
-    const source = { alpaca: 'Blue Ocean', xueqiu: '雪球', 'xueqiu-ext': '雪球扩展', yahoo: 'Yahoo', futures: 'NQ期货估算', proxy: '模型估算', 'xueqiu-drift': '雪球+NQ漂移' }[qqq.overnightSource] || '';
+    const source = { alpaca: 'BOATS盘口', xueqiu: '雪球', 'xueqiu-ext': '雪球扩展', yahoo: 'Yahoo', futures: 'NQ期货估算', proxy: '模型估算', 'xueqiu-drift': '成交锚+盘口漂移' }[qqq.overnightSource] || '';
+    const quote = Number.isFinite(qqq.overnightBid) && Number.isFinite(qqq.overnightAsk) && Number.isFinite(qqq.closePrice) && qqq.closePrice > 0
+      ? (() => {
+          // 不能用下方的 pct()（const 声明在后，此处会 TDZ ReferenceError）
+          const f = v => Number.isFinite(v) ? `${v > 0 ? '+' : ''}${fmtPct(v)}` : '--';
+          const bp = (qqq.overnightBid / qqq.closePrice - 1) * 100;
+          const ap = (qqq.overnightAsk / qqq.closePrice - 1) * 100;
+          return `盘口 ${qqq.overnightBid}(${f(bp)})/${qqq.overnightAsk}(${f(ap)})`;
+        })() : '';
     qqqSession = [qqq.overnightEstimated ? source || '夜盘估算' : `夜盘${source ? ' · ' + source : ''}`, time,
-      qqq.overnightSource && !Number.isFinite(at) ? '时间未确认' : '',
+      qqq.overnightSource && !Number.isFinite(at) ? '时间未确认' : '', quote,
       qqq.overnightStale || LAST_STALE || lag > 5 ? `滞后${lag == null ? '' : lag + '分钟'}` : ''].filter(Boolean).join(' · ');
     if (qqq.overnightSource === 'unavailable') qqqSession = '夜盘数据不可用';
   }

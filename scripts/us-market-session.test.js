@@ -10,6 +10,95 @@ const context = vm.createContext({});
 vm.runInContext(['usMarketClock', 'getUSMarketState', 'usOvernightSessionStart'].map(n => declaration(server, n)).join('\n'), context);
 const state = iso => context.getUSMarketState(new Date(iso));
 
+function cnQuoteContext(iso) {
+  const now = Date.parse(iso);
+  class MarketDate extends Date { static now() { return now; } }
+  const ctx = vm.createContext({ Date: MarketDate, closedQuoteCache: new Map(), HK_STOCKS_SET: new Set(), isKoreanSymbol: () => false,
+    isTaiwanSymbol: () => false, isJapanSymbol: () => false, httpGet: async () => ctx.tencentText });
+  const marketSrc = server.slice(server.indexOf('const MARKET_TZ_OFFSET ='), server.indexOf('//  Eastmoney push2 fetcher'));
+  vm.runInContext(marketSrc + '\n' + ['usMarketClock', 'getUSMarketState', 'parseSinaResponse'].map(n => declaration(server, n)).join('\n')
+    + '\n' + server.match(/^async function fetchTencentEtfQuote\([^]*?^\}/m)[0], ctx);
+  return ctx;
+}
+
+function cnSinaText({ id = 'sh600519', price = 0, prevClose = 1472.36, date = '2026-11-30', time = '09:00:00' } = {}) {
+  const fields = Array(33).fill('0');
+  fields[0] = '测试股票';
+  fields[2] = String(prevClose);
+  fields[3] = String(price);
+  fields[30] = date;
+  fields[31] = time;
+  return `var hq_str_${id}="${fields.join(',')}";`;
+}
+
+test('周一盘前新浪零价表示尚未成交，按昨收显示而不是 -100%', () => {
+  const ctx = cnQuoteContext('2026-11-30T01:00:00Z');
+  for (const [id, symbol] of [['sh600519', '600519'], ['sz300750', '300750'], ['bj430047', '430047'], ['sh000001', 'SSE']]) {
+    const q = ctx.parseSinaResponse(cnSinaText({ id }), [symbol])[symbol];
+    assert.equal(q.regularMarketPrice, 1472.36);
+    assert.equal(q.regularMarketChangePercent, 0);
+    assert.equal(q.preMarketChangePercent, 0);
+    assert.equal(q.tradingToday, true);
+    assert.equal(q.marketState, 'CLOSED');
+  }
+});
+
+test('新浪真实竞价、盘中涨跌和周五旧报价不被零价处理覆盖', () => {
+  for (const iso of ['2026-11-30T01:25:00Z', '2026-11-30T02:00:00Z']) {
+    const ctx = cnQuoteContext(iso);
+    for (const price of [1480, 1450]) {
+      const q = ctx.parseSinaResponse(cnSinaText({ price }), ['600519'])['600519'];
+      assert.equal(q.regularMarketPrice, price);
+      assert.ok(Math.abs(q.regularMarketChangePercent - (price / 1472.36 - 1) * 100) < 1e-10);
+    }
+    const old = ctx.parseSinaResponse(cnSinaText({ price: 1480, date: '2026-11-27', time: '15:00:00' }), ['600519'])['600519'];
+    assert.equal(old.tradingToday, false);
+    assert.equal(old.sessionDate, '2026-11-27');
+    assert.equal(old.regularMarketPrice, 1480);
+  }
+});
+
+test('新浪非法价格或昨收不生成有效行情，停牌零价仍按昨收处理', () => {
+  const ctx = cnQuoteContext('2026-11-30T02:00:00Z');
+  for (const price of [-1, 'NaN', 'Infinity', '']) {
+    assert.equal(ctx.parseSinaResponse(cnSinaText({ price }), ['600519'])['600519'], undefined);
+  }
+  for (const prevClose of [0, -1, 'NaN', 'Infinity']) {
+    assert.equal(ctx.parseSinaResponse(cnSinaText({ prevClose }), ['600519'])['600519'], undefined);
+  }
+  assert.equal(ctx.parseSinaResponse(cnSinaText(), ['600519'])['600519'].regularMarketChangePercent, 0);
+});
+
+test('A 股盘前不冻结零价兜底或早期报价，集合竞价新价可继续刷新', () => {
+  const ctx = cnQuoteContext('2026-11-30T01:00:00Z');
+  const q = ctx.parseSinaResponse(cnSinaText(), ['600519'])['600519'];
+  ctx.rememberClosedQuote(q);
+  assert.equal(ctx.getClosedCachedQuote('600519'), null);
+  assert.equal(ctx.closedQuoteCacheKey('600519', q), null);
+  ctx.closedQuoteCache.set('600519', { quote: q, marketDate: '2026-11-30', phase: 'PRE' });
+  assert.equal(ctx.getClosedCachedQuote('600519'), null);
+  const after = cnQuoteContext('2026-11-30T07:05:00Z');
+  const close = after.parseSinaResponse(cnSinaText({ price: 1480, time: '15:00:00' }), ['600519'])['600519'];
+  after.rememberClosedQuote(close);
+  assert.equal(after.getClosedCachedQuote('600519'), close);
+});
+
+test('腾讯 ETF 未成交零价按昨收处理，正常实时涨跌保持不变', async () => {
+  const ctx = cnQuoteContext('2026-11-30T01:00:00Z');
+  for (const [price, prevClose, expected] of [[0, 2.775, 2.775], [2.797, 2.775, 2.797], [-1, 2.775, null], ['Infinity', 2.775, null], [0, 'Infinity', null]]) {
+    const fields = Array(88).fill('0');
+    fields[3] = String(price);
+    fields[4] = String(prevClose);
+    fields[30] = '20261130090000';
+    ctx.tencentText = `v_sz159509="${fields.join('~')}";`;
+    const q = await ctx.fetchTencentEtfQuote('sz159509');
+    if (expected == null) { assert.equal(q, null); continue; }
+    assert.equal(q.price, expected);
+    assert.ok(Math.abs(q.changePct - (expected / prevClose - 1) * 100) < 1e-10);
+    assert.equal(q.quoteDate, '2026-11-30');
+  }
+});
+
 test('美东周日20点后夜盘开始，对应北京时间周一9点', () => {
   assert.equal(state('2026-11-09T00:59:59Z'), 'CLOSED');
   assert.equal(state('2026-11-09T01:00:00Z'), 'OVERNIGHT');
@@ -231,12 +320,17 @@ test('纳指科技行情头显示估算来源和北京时间，旧成交显示�
   vm.runInContext(html.slice(html.indexOf('function etfHeroHtml('), html.indexOf('function etfSessionQuoteHtml(')), browser);
   assert.match(browser.etfHeroHtml(), /NQ期货估算 · 10:52/);
   browser.LAST_MAP.QQQ = { marketState: 'OVERNIGHT', ...overnight() };
-  assert.match(browser.etfHeroHtml(), /雪球\+NQ漂移/);
+  assert.match(browser.etfHeroHtml(), /成交锚\+盘口漂移/);
   browser.LAST_MAP.QQQ = { marketState: 'OVERNIGHT', ...overnight({ etfFut: null }) };
   assert.match(browser.etfHeroHtml(), /雪球 · 10:02 · 滞后50分钟/);
   browser.LAST_MAP.QQQ = { marketState: 'OVERNIGHT', ...overnight({ xq: null, etfFut: null }) };
   assert.match(browser.etfHeroHtml(), /夜盘数据不可用/);
   assert.match(browser.etfHeroHtml(), />--<\/b>/);
+  // 盘口带涨跌幅（相对收盘）；曾因引用后方声明的 pct() 踩 TDZ 整块渲染崩溃
+  browser.LAST_MAP.QQQ = { marketState: 'OVERNIGHT', closePrice: 661.75, overnightSource: 'xueqiu-drift',
+    overnightEstimated: true, overnightAsOf: quoteNow, overnightChangePercent: 0.387, overnightPrice: 664.31,
+    overnightBid: 664.22, overnightAsk: 664.31 };
+  assert.match(browser.etfHeroHtml(), /盘口 664\.22\(\+0\.37%\)\/664\.31\(\+0\.39%\)/);
 });
 
 test('前端夜盘时间在夏令时切换周不偏移一小时', () => {
@@ -247,9 +341,21 @@ test('前端夜盘时间在夏令时切换周不偏移一小时', () => {
   assert.equal(browser.fmtEtHm(Date.parse('2026-11-09T02:11:00Z')), '21:11 ET');
 });
 
-test('有 Blue Ocean 直连报价时优先用真实夜盘价，不再漂移也不标估算', () => {
-  // ATS 报价（实时指示中价）比雪球批次新，且是真实成交盘口，应直接胜出
-  const q = overnight({ alpaca: { price: 678.9, at: quoteNow - 5000, bid: 678.88, ask: 678.92 } });
+test('Alpaca 盘口只做漂移增量：成交锚+盘口漂移优先于裸盘中价', () => {
+  // 雪球锚（真实成交，50 分钟前）+ driftSince 增量 → 应胜过更新的 Alpaca 指示中价：
+  // 免费档 latestQuote 在宽 spread 内抖动且系统性偏离成交价，做锚会和富途对不上
+  const q = overnight({ alpaca: { price: 678.9, at: quoteNow - 5000, bid: 678.88, ask: 678.92 },
+    driftSince: () => 0.05 });
+  assert.equal(q.overnightSource, 'xueqiu-drift');
+  assert.equal(q.overnightEstimated, true);
+  assert.ok(Math.abs(q.overnightChangePercent - (-0.1487 + 0.05)) < 1e-9);
+  // 盘口透传：无论估值走哪个来源，页面都能显示可执行的买卖价
+  assert.equal(q.overnightBid, 678.88);
+  assert.equal(q.overnightAsk, 678.92);
+});
+
+test('无成交锚时 Alpaca 盘口中价仍是兜底现价，不标估算', () => {
+  const q = overnight({ xq: null, alpaca: { price: 678.9, at: quoteNow - 5000, bid: 678.88, ask: 678.92 } });
   assert.equal(q.overnightSource, 'alpaca');
   assert.equal(q.overnightEstimated, false);
   assert.equal(q.overnightStale, false);
