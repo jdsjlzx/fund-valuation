@@ -2723,7 +2723,8 @@ async function fetchSinaUsDaily(symbol, limit = 0) {
   );
   const m = txt.match(/x\((\[[\s\S]*\])\)/);
   if (!m) throw new Error('sina us daily: no data');
-  const arr = JSON.parse(m[1]).map(r => ({ d: r.d, c: +r.c })).filter(r => r.d && isFinite(r.c));
+  const number = value => value != null && value !== '' && Number.isFinite(+value) ? +value : null;
+  const arr = JSON.parse(m[1]).map(r => ({ d: r.d, c: +r.c, o: number(r.o), h: number(r.h), l: number(r.l), v: number(r.v) })).filter(r => r.d && isFinite(r.c));
   return limit > 0 && arr.length > limit ? arr.slice(-limit) : arr;
 }
 
@@ -3246,6 +3247,12 @@ function movingAvgSeries(closes, period) {
   return out;
 }
 
+function etfMa250Reference(klines, today) {
+  const rows = klines.filter(k => k.date < today).slice(-250);
+  if (rows.length < 250 || rows.some(k => !Number.isFinite(k.close) || k.close <= 0)) return { price: null, date: null };
+  return { price: rows.reduce((sum, k) => sum + k.close, 0) / 250, date: rows[249].date };
+}
+
 // ── ETF 额外技术指标 ──
 // 依据 scripts/etf-indicator-study.js 对 159509 的 764 日回测：
 //   · 摆动指标（RSI / 威廉%R / KDJ / 布林）单独择时全部大幅跑输买入持有——
@@ -3300,6 +3307,146 @@ function bollingerSeries(closes, period = 20, mult = 2) {
   }
   return { mid, up, dn };
 }
+
+function buildBottomWatch(klines) {
+  const rows = klines.filter(k => k && k.date && Number.isFinite(k.close) && k.close > 0);
+  if (rows.length < 60) return { current: null, history: [], events: [] };
+  const closes = rows.map(k => k.close);
+  const ma5 = movingAvgSeries(closes, 5), ma20 = movingAvgSeries(closes, 20), ma60 = movingAvgSeries(closes, 60);
+  const rsi = rsiSeries(closes, 14), boll = bollingerSeries(closes, 20, 2);
+  const ema12 = calcEMA(closes, 12), ema26 = calcEMA(closes, 26);
+  const dif = closes.map((_, i) => ema12[i] - ema26[i]), dea = calcEMA(dif, 9);
+  const hist = dif.map((v, i) => 2 * (v - dea[i]));
+  const labels = { neutral: '未见底部信号', watch: '底部关注', probe: '试仓确认', add: '加仓确认', invalid: '失效提醒' };
+  const number = v => Number.isFinite(v) ? +v.toFixed(4) : null;
+  const history = [], events = [];
+  let stage = 'neutral', start = null, anchorLow = null;
+  for (let i = 59; i < rows.length; i++) {
+    const k = rows[i], previousStage = stage;
+    const low = Number.isFinite(k.low) && k.low > 0 ? k.low : null;
+    const rangeKnown = low != null && Number.isFinite(k.high) && k.high >= low;
+    const previousRangeKnown = Number.isFinite(rows[i - 1].low) && rows[i - 1].low > 0
+      && Number.isFinite(rows[i - 1].high) && rows[i - 1].high >= rows[i - 1].low;
+    const prior20 = rows.slice(i - 20, i);
+    const priorHigh = prior20.every(r => Number.isFinite(r.high) && r.high > 0) ? Math.max(...prior20.map(r => r.high)) : null;
+    const ret5 = (k.close / closes[i - 5] - 1) * 100;
+    const twoDayChangePct = (k.close / closes[i - 2] - 1) * 100;
+    const oversold = k.close < ma20[i] && (rsi[i] <= 30 || k.close <= boll.dn[i]
+      || (ret5 <= -6 && priorHigh != null && k.close <= priorHigh * 0.92));
+    const improving = hist[i] > hist[i - 1] && hist[i - 1] > hist[i - 2];
+    const priorLows = rows.slice(i - 3, i).map(r => r.low);
+    const higherLow = low != null && priorLows.every(v => Number.isFinite(v) && v > 0) && low > Math.min(...priorLows);
+    let reason = '尚未形成超卖观察窗口；不因单日涨跌新增仓位。';
+    if ((stage === 'probe' || stage === 'add') && (anchorLow != null && k.close < anchorLow || stage === 'add' && k.close < ma20[i])) {
+      stage = 'invalid';
+      reason = '收盘跌破确认窗口低点或加仓后的 MA20，暂停加仓并重新评估已有仓位风险。';
+    } else if ((stage === 'watch' || stage === 'probe') && i - start + 1 >= 10) {
+      stage = 'invalid';
+      reason = '观察窗口已满 10 个交易日，仍未达到加仓确认；不延长窗口追认底部。';
+    } else if (stage === 'watch') {
+      if (low != null) anchorLow = anchorLow == null ? low : Math.min(anchorLow, low);
+      if (rangeKnown && !oversold && k.close > ma5[i] && improving && higherLow && anchorLow != null && k.close >= anchorLow * 1.01) {
+        stage = 'probe';
+        reason = '收回 MA5、MACD 柱连续两日改善，低点抬高且自窗口低点反弹至少 1%；仅确认小额试仓条件。';
+      } else {
+        reason = '超卖窗口中，尚未同时满足收回 MA5、动能改善和低点抬高；只关注，不自动买入。';
+      }
+    } else if (stage === 'probe') {
+      if (rangeKnown && previousRangeKnown && k.close > ma20[i] && closes[i - 1] > ma20[i - 1] && ma20[i] >= ma20[i - 1] && hist[i] > 0) {
+        stage = 'add';
+        reason = '试仓后连续两日站上 MA20，MA20 不下行且 MACD 柱为正；可评估分批加仓，不保证反转。';
+      } else {
+        reason = '试仓确认仍有效，尚未满足连续站上 MA20 和趋势改善；不重复增加试仓额度。';
+      }
+    } else if (stage === 'add') {
+      reason = '加仓确认仍有效；比例为该标的计划预算的累计上限，不是每日新增额度。';
+    } else if (oversold) {
+      stage = 'watch'; start = i; anchorLow = low;
+      reason = '出现超卖或急跌，进入 10 个交易日底部观察窗口；超卖不等于止跌，不直接试仓或重仓。';
+    } else if (stage === 'invalid') {
+      reason = '此前窗口已失效，等待新的超卖观察条件，不因反弹追认买点。';
+    }
+    const chase = twoDayChangePct >= 6 || rsi[i] >= 70 || k.close > ma20[i] * 1.05;
+    const candidate = (stage === 'probe' || stage === 'add') && !chase && rangeKnown;
+    if (!rangeKnown) reason += ' 当日高低价数据缺失，暂停新增仓位候选。';
+    if (chase) reason += ' 两日急涨、RSI 偏高或偏离 MA20，勿追涨，暂停新增仓位候选。';
+    const volumes = rows.slice(i - 5, i).map(r => r.volume);
+    const avgVolume = volumes.every(v => Number.isFinite(v) && v > 0) ? volumes.reduce((s, v) => s + v, 0) / 5 : null;
+    const snapshot = { date: k.date, close: k.close, stage, label: labels[stage], reason, candidate,
+      capPlanPct: candidate ? stage === 'add' ? 50 : 20 : 0,
+      invalidBelow: number(stage === 'add' && anchorLow != null ? Math.max(anchorLow, ma20[i]) : anchorLow),
+      windowStart: start == null ? null : rows[start].date, windowDay: start == null ? null : i - start + 1,
+      ma5: number(ma5[i]), ma20: number(ma20[i]), ma60: number(ma60[i]), rsi14: number(rsi[i]), macdHist: number(hist[i]),
+      bollLow: number(boll.dn[i]), bollHigh: number(boll.up[i]),
+      volumeRatio: Number.isFinite(k.volume) && k.volume > 0 && avgVolume > 0 ? number(k.volume / avgVolume) : null,
+      twoDayChangePct: number(twoDayChangePct), chase };
+    history.push(snapshot);
+    if (stage !== previousStage) events.push({ ...snapshot });
+  }
+  return { current: history.at(-1) || null, history: history.slice(-60), events: events.slice(-12) };
+}
+
+function bottomWatchClock(market, now = new Date()) {
+  const parts = new Intl.DateTimeFormat('en-CA', { timeZone: market === 'US' ? 'America/New_York' : 'Asia/Shanghai',
+    year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(now);
+  const p = Object.fromEntries(parts.map(v => [v.type, v.value]));
+  return { date: `${p.year}-${p.month}-${p.day}`, minute: +p.hour * 60 + +p.minute };
+}
+
+function bottomWatchClosedRows(rows, market, now = new Date()) {
+  const clock = bottomWatchClock(market, now);
+  const closeMinute = market === 'US' ? 960 : 900;
+  // 半日市也保守等到纽约 16:00，不把尚未定稿的日K当成收盘确认。
+  return rows.filter(r => r && /^\d{4}-\d{2}-\d{2}$/.test(r.date)
+    && (r.date < clock.date || r.date === clock.date && clock.minute >= closeMinute))
+    .sort((a, b) => a.date.localeCompare(b.date));
+}
+
+function bottomWatchUnavailable(data, reason) {
+  return { ...data, stale: true, error: reason, current: data.current ? {
+    ...data.current, candidate: false, capPlanPct: 0, reason: `${reason}；仅保留历史回看，不生成新增仓位候选。`,
+  } : null };
+}
+
+const BOTTOM_WATCH_CACHE = { data: null, ts: 0 };
+app.get('/api/bottom-watch', async (req, res) => {
+  const now = new Date();
+  if (BOTTOM_WATCH_CACHE.data && now.getTime() - BOTTOM_WATCH_CACHE.ts < 180_000) return res.json(BOTTOM_WATCH_CACHE.data);
+  const specs = [
+    { key: 'sh', name: '上证指数', symbol: 'sh000001', market: 'CN' },
+    { key: 'cy', name: '创业板指', symbol: 'sz399006', market: 'CN' },
+    { key: 'kc', name: '科创50', symbol: 'sh000688', market: 'CN' },
+    { key: 'qqq', name: '纳指100 · QQQ', symbol: 'QQQ', market: 'US' },
+    { key: 'etf', name: '纳指科技 ETF · 159509', symbol: 'sz159509', market: 'CN' },
+  ];
+  const markets = await Promise.all(specs.map(async spec => {
+    try {
+      const rows = spec.market === 'US' ? (await fetchSinaUsDaily('QQQ', 240)).map(r => ({
+        date: r.d, open: r.o, close: r.c, high: r.h, low: r.l, volume: r.v,
+      })) : await fetchTencentEtfDayK(spec.symbol, 240);
+      const closed = bottomWatchClosedRows(rows, spec.market, now);
+      if (!closed.length) throw new Error('已收盘日K不可用');
+      let result = { ...spec, sourceDate: closed.at(-1).date, ...buildBottomWatch(closed), stale: false };
+      if (!result.current) result.error = '已收盘日K不足 60 根，暂不确认阶段';
+      const clock = bottomWatchClock(spec.market, now);
+      const age = (Date.parse(clock.date) - Date.parse(result.sourceDate)) / 86400_000;
+      if (age > 7) result = bottomWatchUnavailable(result, '日K日期已过期');
+      if (spec.key === 'etf') {
+        const quote = await fetchTencentEtfQuote(spec.symbol).catch(() => null);
+        result.premiumReference = { pct: quote && Number.isFinite(quote.premiumPct) ? quote.premiumPct : null,
+          time: quote ? quote.quoteTime : null, note: '参考溢价，实时公允净值未独立核验；技术确认不代表可直接买入' };
+      }
+      return result;
+    } catch (error) {
+      const previous = BOTTOM_WATCH_CACHE.data && BOTTOM_WATCH_CACHE.data.markets.find(m => m.key === spec.key);
+      return bottomWatchUnavailable(previous || { ...spec, sourceDate: null, current: null, history: [], events: [] }, `数据获取失败：${error.message}`);
+    }
+  }));
+  const data = { success: true, asOf: now.toISOString(), markets,
+    note: '仅用各市场已收盘日K逐日重算；历史阶段不是当时实际发出的通知。收盘确认后，下一交易时段才评估成交；预算比例为该标的计划预算的累计上限，不是总资产比例。规则未验证未来胜率，不提供重仓指令。' };
+  BOTTOM_WATCH_CACHE.data = data; BOTTOM_WATCH_CACHE.ts = now.getTime();
+  res.json(data);
+});
 
 // KDJ（9,3,3）：RSV → K/D 用 2/3 平滑，J = 3K − 2D；与 etf-indicator-study.js 口径一致
 function kdjSeries(highs, lows, closes, period = 9) {
@@ -5673,101 +5820,34 @@ function buildEtfActionCard(ctx) {
 
 // 盘中提示：状态型条件（每次请求重算，前端按 key 去重后只提示新增项）
 function buildEtfAlerts(ctx) {
-  const { quote, ind, todayBar } = ctx;
+  const { quote, ind } = ctx;
+  const sig = ctx.intradaySignals;
+  if (!ctx.session || !ctx.session.trading || !sig || !sig.actionable || !(quote.price > 0)) return [];
+  const time = (quote.quoteTime || '').slice(11, 16);
+  const nowMin = etfMinuteNumber(time);
   const out = [];
-  const add = (key, level, title, text, pri) => out.push({ key, level, title, text, pri });
-  // 跑路是最高优先级：独立 key，条件解除后自动重新武装，再次触发会再弹一次
   if (ctx.action && ctx.action.stance === 'run') {
-    add('action_run', 'danger', `🚨 ${ctx.action.verdict}`, ctx.action.reason, -10);
+    out.push({ key: 'action_run', side: 'sell', price: quote.price, time, level: 'danger',
+      title: '风险减仓', text: ctx.action.reason, pri: -10 });
+  } else if (ind.ma21 != null && ind.prevClose != null && ind.price < ind.ma21 && ind.prevClose >= ind.ma21) {
+    out.push({ key: 'break_ma21', side: 'sell', price: quote.price, time, level: 'danger',
+      title: '跌破 MA21 · 减仓', text: `现价 ${quote.price.toFixed(3)} 跌破 MA21 ${ind.ma21.toFixed(3)}，已有仓位按规则分批减仓。`, pri: -5 });
   }
-  const zone = premiumZone(quote.premiumPct);
-  const pz = quote.premiumPct;
-  const live = ctx.session && ctx.session.trading && ctx.intradaySignals && ctx.intradaySignals.actionable;
-  const nowMin = etfMinuteNumber((quote.quoteTime || '').slice(11, 16));
-  if (live && ctx.premarket) {
-    for (const touch of ctx.premarket.touches || []) {
-      if (nowMin - etfMinuteNumber(touch.time) < 0 || nowMin - etfMinuteNumber(touch.time) > 2) continue;
-      const canBuy = touch.side === 'buy' && touch.time < '14:30'
-        && ctx.positionPlan && ['heavy', 'try'].includes(ctx.positionPlan.tier);
-      out.push({ key: `intraday_level_${ctx.today}_${touch.key}`, time: touch.time, level: touch.side === 'sell' ? 'warn' : canBuy ? 'good' : 'info',
-        title: `${touch.key.toUpperCase()} ${touch.side === 'buy' ? '低吸参考位' : '高抛参考位'}触达`,
-        text: `现价 ${touch.price.toFixed(3)}，参考档位 ${touch.target.toFixed(3)}；${touch.side === 'sell' ? '已有仓位可关注分批减仓，不代表自动成交。' : canBuy ? '等待止跌确认，不因触价直接买入。' : '当前时间或趋势风控不允许新增仓位，仅记录触达。'}`, pri: -2 });
-    }
+  const strength = sig.strength && sig.strength.current;
+  const stop = ctx.premarket && ctx.premarket.stop;
+  const inputs = ctx.premarket && ctx.premarket.inputs;
+  const canBuy = nowMin < 870 && ctx.positionPlan && ['heavy', 'try'].includes(ctx.positionPlan.tier)
+    && !(strength && ['weak', 'broken'].includes(strength.kind))
+    && !(stop && quote.prevClose > 0 && (quote.price / quote.prevClose - 1) * 100 <= stop.pricePct)
+    && !(stop && inputs && Number.isFinite(inputs.qqqPrePct) && inputs.qqqPrePct <= stop.qqqAbort)
+    && !(sig.guide && sig.guide.buyState !== '止跌确认 · 小仓候选')
+    && !out.length;
+  for (const event of sig.events || []) {
+    const age = nowMin - etfMinuteNumber(event.time);
+    if (age < 1 || age > 2 || !Number.isFinite(event.price) || event.price <= 0) continue;
+    if (event.side === 'sell' || (event.side === 'buy' && canBuy)) out.push({ ...event, pri: -3 });
   }
-  if (live && ctx.intradaySignals && ctx.intradaySignals.actionable) {
-    for (const event of ctx.intradaySignals.events) {
-      const age = nowMin - etfMinuteNumber(event.time);
-      if (age >= 0 && age <= 2) {
-        const currentStrength = ctx.intradaySignals.strength && ctx.intradaySignals.strength.current;
-        const buyBlocked = event.side === 'buy' && (nowMin >= 870
-          || currentStrength && ['weak', 'broken'].includes(currentStrength.kind)
-          || !ctx.positionPlan || !['heavy', 'try'].includes(ctx.positionPlan.tier));
-        out.push(buyBlocked ? { ...event, side: 'watch', level: 'info', title: '止跌信号已出现 · 当前风控禁止买入', text: `${event.text} 当前时间或趋势已不满足买入条件，不按之前候选加仓。`, pri: -3 } : { ...event, pri: -3 });
-      }
-    }
-  }
-
-  const pc = ctx.premCross;
-  if (pc) {
-    for (const [direction, lines] of [['dn', pc.crossedDown || []], ['up', pc.crossedUp || []]]) {
-      for (const line of lines) {
-        add(`premium_cross_${direction}_${line}`, 'info', `溢价${direction === 'dn' ? '跌破' : '升破'} ${line}% 参考档位`,
-          `溢价由 ${pc.from.toFixed(2)}% 变为 ${pc.to.toFixed(2)}%；仅供参考，不触发买卖或仓位调整。`);
-      }
-    }
-  }
-  if (Number.isFinite(pz)) {
-    add(`premium_zone_${zone.key}`, 'info', `溢价 ${zone.label}（仅参考）`,
-      `当前溢价 ${pz.toFixed(2)}%；不限制买卖或仓位，注意溢价收敛可能造成额外回撤。`);
-  }
-
-  const adv = ctx.advice;
-  if (adv && adv.level === 'buy') {
-    add('buy_opportunity', 'good', '分批买入参考', adv.headline, -1);
-  } else if (adv && adv.level === 'warn' && /试仓|试探|建仓/.test(adv.action || '')) {
-    add('buy_probe', 'warn', '趋势未确认 · 只可试仓', adv.headline, 1);
-  }
-
-  if (ind.ma21 != null && ind.prevClose != null) {
-    if (ind.price < ind.ma21 && ind.prevClose >= ind.ma21) {
-      add('break_ma21', 'danger', '跌破 MA21',
-        `现价 ${ind.price.toFixed(3)} 跌破 MA21(${ind.ma21.toFixed(3)})，按规则应减仓`);
-    } else if (ind.price > ind.ma21 && ind.prevClose < ind.ma21) {
-      add('reclaim_ma21', 'good', '站回 MA21',
-        `现价 ${ind.price.toFixed(3)} 重新站上 MA21(${ind.ma21.toFixed(3)})，短线转强`);
-    }
-  }
-
-  if (todayBar && todayBar.isToday) {
-    if (todayBar.prevBar <= 0 && todayBar.bar > 0) {
-      add('macd_flip_pos', 'good', 'MACD 柱翻红',
-        `现价估算今日柱由 ${todayBar.prevBar.toFixed(3)} 转为 +${todayBar.bar.toFixed(3)}，金叉临近`);
-    } else if (todayBar.prevBar >= 0 && todayBar.bar < 0) {
-      add('macd_flip_neg', 'danger', 'MACD 柱翻绿',
-        `现价估算今日柱由 +${todayBar.prevBar.toFixed(3)} 转为 ${todayBar.bar.toFixed(3)}，死叉临近`);
-    }
-    if (quote.prevClose) {
-      const lim = +(quote.prevClose * 1.1).toFixed(3);
-      const dn = +(quote.prevClose * 0.9).toFixed(3);
-      if (quote.price >= lim - 0.001) add('limit_up', 'warn', '触及涨停', `现价 ${quote.price.toFixed(3)} 达涨停价 ${lim}，溢价可能进一步冲高`);
-      if (quote.price <= dn + 0.001) add('limit_dn', 'good', '触及跌停', `现价 ${quote.price.toFixed(3)} 达跌停价 ${dn}，情绪极度悲观，留意折价机会`);
-    }
-  }
-
-  const chg = quote.changePct;
-  // 休市/周末时行情源返回的是上一交易日涨跌，措辞要标明日期，避免被当成今日盘中
-  const liveToday = !(ctx.session && ctx.session.realtime === false);
-  const chgTitle = liveToday ? '日内' : '上一交易日';
-  const chgDay = liveToday ? '今日' : (quote.quoteDate || '上一交易日');
-  if (isFinite(chg)) {
-    if (chg >= 3) add('up3', 'warn', `${chgTitle}大涨`, `${chgDay}已涨 ${chg.toFixed(2)}%，注意溢价同步扩张与追高风险`);
-    else if (chg >= 1.5) add('up15', 'info', `${chgTitle}走强`, `${chgDay}涨 ${chg.toFixed(2)}%`);
-    if (chg <= -3) add('dn3', 'good', `${chgTitle}大跌`, `${chgDay}已跌 ${chg.toFixed(2)}%，若溢价同时收敛可留意分批机会`);
-    else if (chg <= -1.5) add('dn15', 'info', `${chgTitle}走弱`, `${chgDay}跌 ${chg.toFixed(2)}%`);
-  }
-
-  const rank = { danger: 0, warn: 1, good: 2, info: 3 };
-  out.sort((a, b) => ((a.pri ?? rank[a.level] ?? 9) - (b.pri ?? rank[b.level] ?? 9)));
+  out.sort((a, b) => a.pri - b.pri || b.time.localeCompare(a.time));
   return out;
 }
 
@@ -5822,6 +5902,7 @@ async function getEtfMarketData() {
   }
 
   const closes = klines.map(k => k.close);
+  const ma250 = etfMa250Reference(klines, todayStr);
   const ma = {
     ma5: movingAvgSeries(closes, 5),
     ma10: movingAvgSeries(closes, 10),
@@ -5922,6 +6003,7 @@ async function getEtfMarketData() {
       prevClose: quote ? quote.prevClose : null,
       ma5: ma.ma5[lastIdx], ma10: ma.ma10[lastIdx], ma20: ma.ma20[lastIdx],
       ma21: ma.ma21[lastIdx], ma60: ma.ma60[lastIdx],
+      ma250: ma250.price, ma250Date: ma250.date,
       dif: lastBar.dif, dea: lastBar.dea, bar: lastBar.bar,
       // 买点确认辅助指标（仅用于「别在冲高中买入」，不用于卖出）
       willR: willR[lastIdx], rsi14: rsi14[lastIdx],

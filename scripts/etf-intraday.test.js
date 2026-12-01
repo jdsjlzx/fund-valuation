@@ -24,6 +24,106 @@ function input(points, overrides = {}) {
 }
 const rebound = [point('13:00', 2.94), point('13:01', 2.92), point('13:02', 2.925), point('13:03', 2.931)];
 
+test('250日均线只使用最近250个已收盘交易日，不受今日日K或未来价影响', () => {
+  const ctx = vm.createContext({});
+  vm.runInContext(declaration(server, 'etfMa250Reference'), ctx);
+  const rows = Array.from({ length: 251 }, (_, i) => ({ date: new Date(Date.UTC(2025, 0, 1 + i)).toISOString().slice(0, 10), close: i + 1 }));
+  const result = ctx.etfMa250Reference([...rows, { date: '2026-11-30', close: 9999 }, { date: '2026-12-01', close: 0.01 }], '2026-11-30');
+  assert.equal(result.price, 126.5);
+  assert.equal(result.date, rows.at(-1).date);
+  assert.equal(ctx.etfMa250Reference(rows.slice(0, 249), '2026-11-30').price, null);
+  rows[10].close = NaN;
+  assert.equal(ctx.etfMa250Reference(rows, '2026-11-30').price, null);
+  assert.match(declaration(server, 'getEtfMarketData'), /ma250: ma250\.price, ma250Date: ma250\.date/);
+});
+
+function ma250Browser() {
+  const store = new Map(), alerts = [];
+  const ctx = vm.createContext({ ETF_MA250_WATCH: null, ETF_STALE: false, ETF_LOAD_ERR: null,
+    ETF_TRACK: { session: { trading: true }, quote: { quoteDate: '2026-11-30', quoteTime: '2026-11-30 13:00:00', price: 3.01, volume: 100 },
+      ind: { ma250: 3, ma250Date: '2026-11-27' } }, etfToast: a => alerts.push(a),
+    localStorage: { setItem: (key, value) => store.set(key, value) } });
+  vm.runInContext(['etfAlertsActive', 'etfCheckMa250', 'etfIsTradePoint'].map(n => declaration(html, n)).join('\n'), ctx);
+  const sample = (time, price, now) => {
+    ctx.ETF_TRACK.quote.quoteTime = `2026-11-30 ${time}:00`;
+    ctx.ETF_TRACK.quote.price = price;
+    return ctx.etfCheckMa250(now ?? Date.parse(`2026-11-30T${time}:00+08:00`));
+  };
+  return { ctx, alerts, store, sample };
+}
+
+test('250日均线跌破和站回各提示一次，刷新及同方向反复穿越不重复', () => {
+  const { ctx, alerts, store, sample } = ma250Browser();
+  assert.equal(sample('13:00', 3.01), null);
+  const down = sample('13:01', 2.99);
+  assert.match(down.title, /跌破250日均线 · 2\.990/);
+  assert.match(down.text, /仅位置提醒|不是买卖或加仓指令/);
+  assert.equal(ctx.etfIsTradePoint(down), false);
+  assert.equal(sample('13:01', 2.98), null);
+  ctx.ETF_MA250_WATCH = JSON.parse(store.get('etf-159509-ma250-watch'));
+  assert.equal(sample('13:02', 2.98), null);
+  assert.equal(sample('13:03', 3), null);
+  assert.match(sample('13:04', 3.01).title, /站回250日均线/);
+  assert.equal(sample('13:05', 2.99), null);
+  assert.equal(sample('13:06', 3.01), null);
+  assert.equal(alerts.length, 2);
+});
+
+test('250日均线不足、停牌、过期、休市和断档不伪造穿越，恢复只重新观察', () => {
+  for (const scenario of ['ma', 'volume', 'stale', 'error', 'old', 'future', 'date', 'closed', 'gap', 'basis']) {
+    const { ctx, alerts, sample } = ma250Browser();
+    sample('13:00', 3.01);
+    const t = ctx.ETF_TRACK;
+    if (scenario === 'ma') t.ind.ma250 = null;
+    if (scenario === 'volume') t.quote.volume = 0;
+    if (scenario === 'stale') ctx.ETF_STALE = true;
+    if (scenario === 'error') ctx.ETF_LOAD_ERR = 'failed';
+    if (scenario === 'date') t.quote.quoteDate = '2026-11-27';
+    if (scenario === 'closed') t.session.trading = false;
+    if (scenario === 'basis') t.ind.ma250Date = '2026-11-26';
+    const now = scenario === 'old' ? Date.parse('2026-11-30T05:04:00Z') : scenario === 'future' ? Date.parse('2026-11-30T05:00:00Z') : undefined;
+    sample(scenario === 'gap' ? '13:04' : '13:01', 2.99, now);
+    assert.equal(alerts.length, 0, scenario);
+  }
+  const { ctx, alerts, sample } = ma250Browser();
+  sample('13:00', 3.01);
+  ctx.ETF_STALE = true; sample('13:01', 2.99);
+  ctx.ETF_STALE = false; sample('13:02', 2.98);
+  assert.equal(alerts.length, 0);
+  assert.match(sample('13:03', 3.01).title, /站回/);
+  ctx.localStorage.setItem = () => { throw new Error('blocked'); };
+  assert.doesNotThrow(() => sample('13:04', 2.99));
+});
+
+test('250日均线次交易日重新武装，不继承昨日报价穿越', () => {
+  const { ctx, alerts, sample } = ma250Browser();
+  sample('13:00', 3.01); sample('13:01', 2.99);
+  ctx.ETF_TRACK.quote.quoteDate = '2026-12-01';
+  ctx.ETF_TRACK.quote.quoteTime = '2026-12-01 09:31:00';
+  ctx.ETF_TRACK.quote.price = 3.01;
+  ctx.ETF_TRACK.ind.ma250Date = '2026-11-30';
+  assert.equal(ctx.etfCheckMa250(Date.parse('2026-12-01T01:31:00Z')), null);
+  ctx.ETF_TRACK.quote.quoteTime = '2026-12-01 09:32:00'; ctx.ETF_TRACK.quote.price = 2.99;
+  assert.match(ctx.etfCheckMa250(Date.parse('2026-12-01T01:32:00Z')).title, /跌破/);
+  assert.equal(alerts.length, 2);
+});
+
+test('250日均线在图中显示独立虚线、基准与分钟数值，远离盘中价时不压扁走势', () => {
+  const browser = vm.createContext({ ...tChartFixture, ETF_TRACK: { intraday: { date: '2026-11-05', points: rebound }, quote: { price: 2.931, prevClose: 2.98 },
+    ind: { ma250: 2.94, ma250Date: '2026-11-04' } }, etfChartWidth: () => 360, escHtml: String,
+    etfHeroHtml: () => '', etfSessionQuoteHtml: () => '', etfQuoteInlineHtml: () => '' });
+  vm.runInContext(['etfIntradayOffset', 'etfTIntradayHtml', 'etfTReferenceAt', 'etfIntradayHtml'].map(n => declaration(html, n)).join('\n'), browser);
+  const rendered = browser.etfIntradayHtml();
+  assert.match(rendered, /data-ma250-line|250日均线 2\.940|stroke-dasharray="8 4"/);
+  assert.match(rendered, /基准 2026-11-04|<th>250日均线<\/th>|<td>2\.940<\/td>/);
+  browser.ETF_TRACK.ind.ma250 = 1;
+  const far = browser.etfIntradayHtml();
+  assert.doesNotMatch(far, /data-ma250-line/);
+  assert.match(far, /250日均线不在当前纵轴范围|<b>1\.000<\/b>/);
+  browser.ETF_TRACK.ind.ma250 = null;
+  assert.match(browser.etfIntradayHtml(), /数据不足/);
+});
+
 test('接近历史买点不生成当前操作提示，历史信号保持不变', () => {
   const fixture = input(rebound, { signals: [{ date: '2026-09-18', side: 'buy', close: 2.916 }] });
   const history = plain(fixture.signals);
@@ -169,14 +269,14 @@ test('无美股输入时收盘模式不把null误当有效输入', () => {
   assert.equal(context.premarketMode({}, '2026-11-05T08:00:00Z', { qqqPct: null, ixicPct: null }), 'closed');
 });
 
-test('首次盘中触价立即记录，可生成alerts而不等待第二次请求', () => {
+test('首次盘中触价只保留计划记录，不再生成触档提示', () => {
   const ctx = input(rebound, { klineLast: { date: '2026-11-05', close: 2.93 }, klinePrev: { date: '2026-11-04', close: 2.98, open: 2.98, high: 3, low: 2.94 } });
   ctx.premarket = context.buildPremarketPlan(ctx, null, { debugTime: '2026-11-05T05:03:00Z' });
   assert.ok(ctx.premarket.touches.some(e => e.key === 'b1'));
   ctx.intradaySignals = context.buildEtfIntradaySignals(ctx);
   const alerts = context.buildEtfAlerts(ctx);
-  assert.ok(alerts.some(e => e.key.includes('intraday_level_')));
-  assert.ok(alerts.filter(e => e.key.includes('intraday_level_')).every(e => e.time === '13:04' && /不因触价直接买入|仅记录触达/.test(e.text)));
+  assert.ok(alerts.every(e => !e.key.includes('intraday_level_')));
+  assert.ok(alerts.every(e => (e.side === 'buy' || e.side === 'sell') && e.price > 0));
   const repeat = context.buildPremarketPlan(ctx, ctx.premarket, { debugTime: '2026-11-05T05:03:00Z' });
   assert.equal(repeat.touches.length, ctx.premarket.touches.length);
 });
@@ -280,8 +380,7 @@ test('已记录买入候选不因溢价升高降级，仍遵守当前趋势', ()
   assert.equal(alert.side, 'buy');
   ctx.positionPlan.tier = 'run';
   alert = context.buildEtfAlerts(ctx).find(e => e.key.startsWith('intraday_rebound_'));
-  assert.equal(alert.side, 'watch');
-  assert.match(alert.title, /禁止买入/);
+  assert.equal(alert, undefined);
 });
 
 test('当天计划和实际观察信号落盘后能恢复，跨日不沿用', () => {
@@ -362,7 +461,7 @@ test('盘后参考区明确回看而不生成当前高抛或买入指令', () =>
   assert.match(guide.buyNote, /非实时/);
 });
 
-test('图表绘制参考价线并隐藏零成交提示，不把参考价当买卖确认', () => {
+test('分时图移除低吸高抛参考线和提示列，保留价格均价与分钟交互', () => {
   const fixture = input(rebound); fixture.session.trading = false;
   fixture.intraday.note = '零成交时段未绘制，可能暂停交易或数据尚未到达；不据此生成信号。';
   fixture.intraday.inactiveRange = '09:30–10:30';
@@ -370,13 +469,12 @@ test('图表绘制参考价线并隐藏零成交提示，不把参考价当买�
   const browser = vm.createContext({ ...tChartFixture, ETF_TRACK: { ...fixture, intradaySignals: result }, etfChartWidth: () => 360, escHtml: String, etfHeroHtml: () => '', etfSessionQuoteHtml: () => '', etfMarketLinkHtml: () => '', etfQuoteInlineHtml: () => '' });
   vm.runInContext([declaration(html, 'etfIntradayOffset'), declaration(html, 'etfChaseGateHtml'), declaration(html, 'etfTIntradayHtml'), declaration(html, 'etfTReferenceAt'), declaration(html, 'etfIntradayHtml')].join('\n'), browser);
   const rendered = browser.etfIntradayHtml();
-  assert.match(rendered, /data-reference-zone="sell"/);
-  assert.doesNotMatch(rendered, /data-reference-zone="buy"/);
-  assert.match(rendered, /高抛参考 2\.940/);
-  assert.match(rendered, /最新参考价/);
-  assert.match(rendered, /结构位挂单参考/);
-  assert.doesNotMatch(rendered, /data-band-segment/);
-  assert.match(rendered, /<th>低吸挂单价<\/th>/);
+  assert.doesNotMatch(rendered, /低吸|高抛|买入价|挂单价|data-reference-zone|data-band-segment|data-intraday-guide/);
+  assert.match(rendered, /<th>时间<\/th>/);
+  assert.match(rendered, /<th>价格<\/th>/);
+  assert.match(rendered, /<th>均价<\/th>/);
+  assert.match(rendered, /data-intraday-crosshair/);
+  assert.match(rendered, /data-inspect-text=/);
   assert.doesNotMatch(rendered, /零成交时段未绘制|可能暂停交易或数据尚未到达/);
 });
 
@@ -399,12 +497,10 @@ test('做T接回线不回填实卖前，部分接回按当时份额重算且明�
   assert.equal(before.target, EtfTStrategy.targetPrice(sale, 2000));
   assert.equal(after.target, EtfTStrategy.targetPrice(sale, 1000));
   const rendered = browser.etfIntradayHtml();
-  assert.match(rendered, /data-etf-t-intraday/);
   assert.match(rendered, /data-t-target/);
   assert.match(rendered, /费用后接回上限/);
-  assert.match(rendered, /买入价/);
-  assert.match(rendered, /实际卖出价/);
-  assert.match(rendered, new RegExp(`≤ ${state.buyTarget.toFixed(3)}`));
+  assert.match(rendered, new RegExp(`接回≤${state.buyTarget.toFixed(3)}`));
+  assert.doesNotMatch(rendered, /低吸|高抛|买入价|实际卖出价|data-intraday-guide/);
   assert.doesNotMatch(rendered, /记录实际接回|仅记账|成交明细／费用参数/);
   assert.match(rendered, /data-intraday-crosshair/);
   assert.match(rendered, /data-inspect-text=/);
@@ -413,7 +509,7 @@ test('做T接回线不回填实卖前，部分接回按当时份额重算且明�
   assert.doesNotMatch(browser.etfIntradayHtml(), /data-t-target/);
 });
 
-test('盘中价格卡显示风险减仓确认价，不混入成交记录按钮', () => {
+test('分时风险块保留减仓确认价，不显示买卖参考卡或成交按钮', () => {
   const browser = vm.createContext({ escHtml: String });
   vm.runInContext(declaration(html, 'etfTIntradayHtml'), browser);
   const m = { date: '2026-11-05', quote: { price: 2.94, quoteTime: '2026-11-05 13:04' }, live: true,
@@ -421,125 +517,80 @@ test('盘中价格卡显示风险减仓确认价，不混入成交记录按钮',
   const state = EtfTStrategy.evaluate([{ id: 1, date: m.date, side: 'buy', price: 3, shares: 10000 }], m);
   const rendered = browser.etfTIntradayHtml(state, m);
   assert.match(rendered, /风险减仓 2\.930 · 13:03/);
-  assert.match(rendered, /暂无有效高抛价/);
-  assert.doesNotMatch(rendered, /<b>2\.930<\/b>/);
-  assert.match(rendered, /风控未通过 · 暂不买入/);
-  assert.doesNotMatch(rendered, /<button|记录普通减仓|记录实际高抛|仅记账/);
+  assert.doesNotMatch(rendered, /低吸|高抛|买入价|挂单价|data-intraday-guide/);
+  assert.doesNotMatch(rendered, /<button|记录普通减仓|仅记账/);
 });
 
-test('非实时仍展示当日买卖参考价，标明回看而不提示当前交易', () => {
+test('非实时不展示低吸高抛参考价或普通买卖回看', () => {
   const browser = vm.createContext({ escHtml: String });
   vm.runInContext(declaration(html, 'etfTIntradayHtml'), browser);
   const m = { date: '2026-11-05', quote: { quoteDate: '2026-11-05', quoteTime: '2026-11-05 16:14' }, live: false };
   const guide = { asOf: '15:00', lowBand: { low: 2.92, high: 2.929 }, highBand: { low: 2.945, high: 2.955 } };
-  const rendered = browser.etfTIntradayHtml(EtfTStrategy.evaluate([], m), m, guide);
-  assert.match(rendered, /当日买卖价 · 回看/);
-  assert.match(rendered, /2026-11-05 15:00/);
-  assert.match(rendered, /买入价[\s\S]*2\.920/);
-  assert.match(rendered, /高抛参考价[\s\S]*2\.945–2\.955/);
-  assert.match(rendered, /当日低吸参考 · 回看/);
-  assert.match(rendered, /当日高抛参考 · 回看/);
-  assert.doesNotMatch(rendered, /仅记账|暂不买入|止跌后再买|转弱后再卖|<button/);
-  assert.match(browser.etfTIntradayHtml(EtfTStrategy.evaluate([], m), m), /等待确认/);
+  assert.equal(browser.etfTIntradayHtml(EtfTStrategy.evaluate([], m), m, guide), '');
   m.events = [{ time: '10:49', side: 'buy', price: 2.931 }, { time: '13:10', side: 'sell', price: 2.95 }];
-  const confirmed = browser.etfTIntradayHtml(EtfTStrategy.evaluate([], m), m, guide);
-  assert.match(confirmed, /<b>2\.931<\/b>/);
-  assert.match(confirmed, /<b>2\.950<\/b>/);
-  assert.match(confirmed, /当日买入信号 · 回看/);
-  assert.match(confirmed, /当日高抛信号 · 回看/);
-  assert.doesNotMatch(confirmed, /候选|data-t-action="buy"|data-t-action="sell"/);
+  assert.equal(browser.etfTIntradayHtml(EtfTStrategy.evaluate([], m), m, guide), '');
 });
 
-test('无持仓或做T记录也显示实时买卖参考价，不显示账户说明', () => {
+test('无风险信号时不渲染空价格卡或买卖提示', () => {
   const browser = vm.createContext({ escHtml: String });
   vm.runInContext(declaration(html, 'etfTIntradayHtml'), browser);
   const m = { date: '2026-11-05', quote: { price: 2.94, quoteTime: '2026-11-05 13:04' }, live: true, tier: 'try', events: [] };
   const guide = { lowBand: { low: 2.92, high: 2.929 }, highBand: { low: 2.945, high: 2.955 } };
-  const rendered = browser.etfTIntradayHtml(EtfTStrategy.evaluate([], m), m, guide);
-  assert.match(rendered, /买入价[\s\S]*2\.920/);
-  assert.match(rendered, /高抛参考价[\s\S]*2\.945/);
-  assert.match(rendered, /止跌后再买/);
-  assert.match(rendered, /转弱后再卖/);
-  assert.doesNotMatch(rendered, /仅记账|底仓不足|额度|记录实际|成交明细|<button/);
-  assert.match(rendered, /结构位挂单价/);
+  assert.equal(browser.etfTIntradayHtml(EtfTStrategy.evaluate([], m), m, guide), '');
+  assert.equal(browser.etfTIntradayHtml(EtfTStrategy.evaluate([], m), m), '');
 });
 
-test('新鲜确认买卖点显示确认价格，过期和未闭合信号退回参考区', () => {
+test('普通买卖确认不再显示，仅保留新鲜闭合分钟的风险价格', () => {
   const browser = vm.createContext({ escHtml: String });
   vm.runInContext(declaration(html, 'etfTIntradayHtml'), browser);
   const m = { date: '2026-11-05', quote: { price: 2.94, quoteTime: '2026-11-05 13:04' }, live: true, tier: 'try', events: [
     { time: '13:02', side: 'buy', price: 2.931 }, { time: '13:03', side: 'sell', price: 2.95 },
-    { time: '13:04', side: 'buy', price: 1 }, { time: '12:59', side: 'sell', price: 4 },
+    { time: '13:02', side: 'sell', price: 2.92, risk: 'weak' },
+    { time: '13:04', side: 'sell', price: 1, risk: 'broken' }, { time: '12:59', side: 'sell', price: 4, risk: 'broken' },
   ] };
   const rendered = browser.etfTIntradayHtml(EtfTStrategy.evaluate([], m), m);
-  assert.match(rendered, /<b>2\.931<\/b>/);
-  assert.match(rendered, /<b>2\.950<\/b>/);
-  assert.match(rendered, /止跌确认 · 小仓候选/);
-  assert.match(rendered, /转弱确认 · 高抛候选/);
-  assert.doesNotMatch(rendered, /1\.000|4\.000/);
+  assert.match(rendered, /风险减仓 2\.920 · 13:02/);
+  assert.doesNotMatch(rendered, /2\.931|2\.950|1\.000|4\.000|低吸|高抛|买入价/);
   m.events = []; m.quote.quoteTime = '2026-11-05 14:30';
-  const late = browser.etfTIntradayHtml(EtfTStrategy.evaluate([], m), m);
-  assert.match(late, /等待确认/);
-  assert.match(late, /暂不买入/);
-  assert.doesNotMatch(late, /<b>2\.940<\/b>/);
+  assert.equal(browser.etfTIntradayHtml(EtfTStrategy.evaluate([], m), m), '');
 });
 
-test('收盘低吸参考不与早盘风险减仓价拼成亏损做T组合', () => {
+test('收盘风险价格保留回看，不与买卖参考价拼成做T组合', () => {
   const browser = vm.createContext({ escHtml: String });
   vm.runInContext(declaration(html, 'etfTIntradayHtml'), browser);
   const m = { date: '2026-11-10', quote: { quoteDate: '2026-11-10', quoteTime: '2026-11-10 16:14' }, live: false,
     events: [{ time: '10:43', side: 'sell', price: 2.878, risk: 'broken' }] };
   const guide = { asOf: '15:00', lowBand: { low: 2.884, high: 2.893 }, highBand: { low: 2.882, high: 2.891 } };
   const rendered = browser.etfTIntradayHtml(EtfTStrategy.evaluate([], m), m, guide);
-  assert.match(rendered, /2\.884/);
-  assert.match(rendered, /暂无有效高抛价/);
   assert.match(rendered, /风险减仓 2\.878 · 10:43 · 回看/);
-  assert.doesNotMatch(rendered, /<b>2\.878<\/b>|<b>2\.882–2\.891<\/b>/);
-  m.events.push({ time: '13:10', side: 'sell', price: 2.88 });
-  assert.match(browser.etfTIntradayHtml(EtfTStrategy.evaluate([], m), m, guide), /暂无有效高抛价/);
-  m.events.push({ time: '14:10', side: 'sell', price: 2.91 });
-  const higher = browser.etfTIntradayHtml(EtfTStrategy.evaluate([], m), m, guide);
-  assert.match(higher, /<b>2\.910<\/b>/);
-  assert.match(higher, /结构位挂单价/);
+  assert.doesNotMatch(rendered, /2\.884|2\.882|低吸|高抛|买入价/);
+  m.events.push({ time: '13:10', side: 'sell', price: 2.88 }, { time: '14:10', side: 'sell', price: 2.91 });
+  const updated = browser.etfTIntradayHtml(EtfTStrategy.evaluate([], m), m, guide);
+  assert.match(updated, /风险减仓 2\.878 · 10:43 · 回看/);
+  assert.doesNotMatch(updated, /2\.880|2\.910/);
 });
 
-test('盘中买入价标注现价距离与结构位漂移，收盘回看不冒充盘中距离', () => {
+test('参考带漂移和行情延迟不再生成低吸高抛卡片', () => {
   const browser = vm.createContext({ escHtml: String });
   vm.runInContext(declaration(html, 'etfTIntradayHtml'), browser);
   const guide = { asOf: '10:31', lowBand: { low: 2.92, high: 2.929 }, highBand: null, highHold: true };
   const bands = [{ time: '10:30', lowBand: { low: 2.915 } }, { time: '10:31', lowBand: { low: 2.92 } }];
   const m = { date: '2026-11-05', quote: { price: 2.94, quoteTime: '2026-11-05 10:32' }, live: true, tier: 'try', events: [] };
-  const live = browser.etfTIntradayHtml(EtfTStrategy.evaluate([], m), m, guide, bands);
-  assert.match(live, /10:32 · 现价 2\.940/);
-  assert.match(live, /距现价 -0\.68%（较前一分 \+0\.005）/);
-  assert.match(live, /<b>—<\/b>/);
-  assert.match(live, /现价在结构位上方 · 不设高抛价/);
-  const steady = browser.etfTIntradayHtml(EtfTStrategy.evaluate([], m), m, guide, [{ time: '10:30', lowBand: { low: 2.92 } }, { time: '10:31', lowBand: { low: 2.92 } }]);
-  assert.match(steady, /距现价 -0\.68%/);
-  assert.doesNotMatch(steady, /较前一分/);
   const closed = { ...m, live: false, quote: { quoteDate: '2026-11-05', quoteTime: '2026-11-05 16:14', price: 2.94 } };
-  const replay = browser.etfTIntradayHtml(EtfTStrategy.evaluate([], closed), closed, guide, bands);
-  assert.doesNotMatch(replay, /距现价|现价 2\.940/);
-  assert.match(replay, /当日无高抛价 · 回看/);
   const lag = { ...m, live: false, stale: true, ageSec: 125 };
-  const delayed = browser.etfTIntradayHtml(EtfTStrategy.evaluate([], lag), lag, guide, bands);
-  assert.match(delayed, /盘中参考 · 行情延迟/);
-  assert.match(delayed, /10:32 · 现价 2\.940 · 延迟 2 分/);
-  assert.match(delayed, /距现价 -0\.68%/);
-  assert.match(delayed, /行情延迟，仅挂单参考/);
-  assert.doesNotMatch(delayed, /回看|止跌后再买/);
+  for (const market of [m, closed, lag]) {
+    assert.equal(browser.etfTIntradayHtml(EtfTStrategy.evaluate([], market), market, guide, bands), '');
+  }
 });
 
-test('跨日做T记录不冒充当日接回价，价格卡仍使用当天参考区', () => {
+test('跨日做T记录和参考区均不生成分时买卖价格卡', () => {
   const browser = vm.createContext({ escHtml: String });
   vm.runInContext(declaration(html, 'etfTIntradayHtml'), browser);
   const m = { date: '2026-11-05', quote: { price: 2.94, quoteTime: '2026-11-05 13:04' }, live: true, tier: 'try', events: [] };
   const guide = { lowBand: { low: 2.92, high: 2.929 }, highBand: { low: 2.945, high: 2.955 } };
   const state = { active: { sale: { date: '2026-11-04' } }, buyTarget: 2.8, recoverable: 1000 };
   const rendered = browser.etfTIntradayHtml(state, m, guide);
-  assert.match(rendered, /2\.920/);
-  assert.match(rendered, /暂不买入/);
-  assert.doesNotMatch(rendered, /2\.800/);
+  assert.equal(rendered, '');
 });
 
 test('逐分钟参考价保持前缀一致，结构位只随已闭合分钟演化', () => {
@@ -589,7 +640,8 @@ test('午休缺失断开摆动点与连续窗口，缺均价仍可用开盘价�
   vm.runInContext([declaration(html, 'etfIntradayOffset'), declaration(html, 'etfChaseGateHtml'), declaration(html, 'etfTIntradayHtml'), declaration(html, 'etfTReferenceAt'), declaration(html, 'etfIntradayHtml')].join('\n'), browser);
   const rendered = browser.etfIntradayHtml();
   assert.equal((rendered.match(/data-reference-zone="buy"/g) || []).length, 0);
-  assert.equal((rendered.match(/data-reference-zone="sell"/g) || []).length, 1);
+  assert.equal((rendered.match(/data-reference-zone="sell"/g) || []).length, 0);
+  assert.doesNotMatch(rendered, /低吸|高抛|挂单价/);
 });
 
 test('未闭合或未来分钟不进入动态带', () => {
@@ -602,7 +654,7 @@ test('15:00起即使session缓存仍为盘中，也不得新增提示记录或�
   let now = Date.parse('2026-11-05T06:59:00Z'), records = 0, toasts = 0;
   const browser = vm.createContext({ Date: class extends Date { static now() { return now; } }, ETF_TRACK: { session: { trading: true } },
     ETF_ALERT_SEEN: null, ETF_ALERT_URGENT: /^intraday_/, etfAlertLogToday: () => {}, nowStr: () => '14:59',
-    ETF_ALERT_COOLDOWN_MS: 600_000, ETF_ALERT_COOLDOWN: new Map(),
+    ETF_ALERT_COOLDOWN_MS: 600_000, ETF_ALERT_COOLDOWN: new Map(), etfTradePointActive: () => true,
     etfRecordAlert: () => { records++; return true; }, etfToast: () => toasts++, document: { querySelectorAll: () => [] } });
   vm.runInContext(declaration(html, 'etfAlertsActive') + '\n' + declaration(html, 'processEtfAlerts'), browser);
   browser.processEtfAlerts([{ key: 'intraday_a' }]);
@@ -643,18 +695,16 @@ test('盘前参考计划独立默认折叠，开盘收盘及次日都可展开�
   assert.match(browser.etfPremarketHtml(), /<details class="etf-plan-fold[^"]*"\s+ontoggle/);
 });
 
-test('图表用中文区分观察和买卖候选，不把观察标为买', () => {
+test('图表不显示低吸高抛及观察标记，仅保留风险减仓标记', () => {
   const browser = vm.createContext({ ...tChartFixture, ETF_TRACK: { intraday: { points: [point('13:00', 2.94), point('13:01', 2.92)] }, quote: { prevClose: 2.98 },
-    intradaySignals: { events: [{ time: '13:00', price: 2.94, side: 'watch', title: '观察' }, { time: '13:01', price: 2.92, side: 'buy', title: '买入候选' }, { time: '13:01', price: 2.92, side: 'sell', title: '减仓候选' }] } },
+    intradaySignals: { events: [{ time: '13:00', price: 2.94, side: 'watch', title: '观察' }, { time: '13:01', price: 2.92, side: 'buy', title: '买入候选' }, { time: '13:01', price: 2.92, side: 'sell', title: '减仓候选' }, { time: '13:00', price: 2.94, side: 'sell', risk: 'weak', title: '风险减仓' }] } },
     etfChartWidth: () => 360, escHtml: String, etfHeroHtml: () => '', etfSessionQuoteHtml: () => '', etfMarketLinkHtml: () => '', etfQuoteInlineHtml: () => '' });
   vm.runInContext([declaration(html, 'etfIntradayOffset'), declaration(html, 'etfChaseGateHtml'), declaration(html, 'etfTIntradayHtml'), declaration(html, 'etfTReferenceAt'), declaration(html, 'etfIntradayHtml')].join('\n'), browser);
   const rendered = browser.etfIntradayHtml();
-  assert.match(rendered, /data-intraday-side="watch"/);
-  assert.match(rendered, />观察<\/text>/);
-  assert.match(rendered, />低吸 2.920<\/text>/);
-  assert.match(rendered, />高抛 2.920<\/text>/);
-  assert.match(rendered, /fill="var\(--text-primary\)"[^>]*>低吸 2.920<\/text>/);
-  assert.match(rendered, /fill="var\(--text-primary\)"[^>]*>高抛 2.920<\/text>/);
+  assert.doesNotMatch(rendered, /低吸|高抛|买入候选|减仓候选|data-intraday-side="watch"|data-intraday-side="buy"|>观察<\/text>|data-etf-strength/);
+  assert.match(rendered, />风险减 2.940<\/text>/);
+  assert.match(rendered, /fill="var\(--text-primary\)"[^>]*>风险减 2.940<\/text>/);
+  assert.equal((rendered.match(/data-intraday-side="sell"/g) || []).length, 1);
   assert.doesNotMatch(rendered, />[WBS]<\/text>/);
 });
 
@@ -690,7 +740,7 @@ test('分时默认最近一小时，手动查看和切换上午下午刷新后�
   browser.etfInitIntradayScroll(); assert.equal(el.scrollLeft, 0);
 });
 
-test('全天缩放到一屏，保留买卖标记，返回30分钟视窗恢复宽图', () => {
+test('全天缩放到一屏，保留分时交互，返回30分钟视窗恢复宽图', () => {
   const el = { dataset: { date: '2026-11-05', scale: '5', latestX: '1264' }, clientWidth: 380, scrollLeft: 928, innerHTML: '' };
   const browser = vm.createContext({ ...tChartFixture, ETF_INTRADAY_VIEW: { date: '2026-11-05', offset: 0, follow: true },
     ETF_TRACK: { intraday: { date: '2026-11-05', points: [point('10:31', 2.99), point('15:00', 2.92)] }, quote: {}, intradaySignals: { events: [] } },
@@ -725,30 +775,31 @@ function soundBrowser(events) {
     createGain() { return { gain: { setValueAtTime() {}, exponentialRampToValueAtTime() {} }, connect() {} }; }
   }
   const browser = vm.createContext({ Date: class extends Date { static now() { return Date.parse('2026-11-05T05:04:00Z'); } },
-    ETF_TRACK: { session: { trading: true }, intradaySignals: { actionable: true, events } },
+    ETF_TRACK: { session: { trading: true }, quote: { quoteTime: '2026-11-05 13:04', price: 2.94, prevClose: 2.98 },
+      positionPlan: { tier: 'try' }, intradaySignals: { actionable: true, guide: { buyState: '止跌确认 · 小仓候选' }, events } }, ETF_LOAD_ERR: null, LAST_MAP: {},
     ETF_SOUND: true, ETF_NOTIFY: false, ETF_ALERT_SEEN: null, ETF_ALERT_LOG: [],
     ETF_ALERT_URGENT: /^(buy_opportunity|macd_flip_neg|intraday_)/,
     ETF_ALERT_COOLDOWN_MS: 600_000, ETF_ALERT_COOLDOWN: new Map(),
     etfAlertLogToday: () => '2026-11-05', etfSaveAlertLog: () => {}, nowStr: () => '13:04',
     etfToast: a => toasts.push(a), currentRoute: () => ({ view: 'qdii' }), window: { AudioContext }, document: { querySelectorAll: () => [] },
     localStorage: { setItem() {} }, renderEtfPosition() {} });
-  vm.runInContext(['etfAlertsActive', 'etfRecordAlert', 'processEtfAlerts', 'etfBeep', 'etfToggleSound'].map(n => declaration(html, n)).join('\n'), browser);
+  vm.runInContext(['effectiveChange', 'etfAlertsActive', 'etfRecordAlert', 'etfCurrentTradeSignal', 'etfIsTradePoint', 'etfTradePointActive', 'processEtfAlerts', 'etfBeep', 'etfToggleSound'].map(n => declaration(html, n)).join('\n'), browser);
   return { browser, tones, toasts };
 }
 
-test('仅实时分时图买卖信号响两声，观察和其他提示仍记录但静音', () => {
+test('只记录和弹出有效买卖点，观察及其他提示不记录不响铃', () => {
   const events = [
-    { key: 'intraday_rebound_2026-11-05_13:03', side: 'buy' },
-    { key: 'intraday_pullback_2026-11-05_13:04', side: 'sell' },
-    { key: 'intraday_rebound_2026-11-05_13:01', side: 'watch' },
+    { key: 'intraday_rebound_2026-11-05_13:03', time: '13:03', price: 2.931, side: 'buy' },
+    { key: 'intraday_pullback_2026-11-05_13:03', time: '13:03', price: 2.937, side: 'sell' },
+    { key: 'intraday_rebound_2026-11-05_13:01', time: '13:01', price: 2.92, side: 'watch' },
   ];
   const { browser, tones, toasts } = soundBrowser(events);
   const alerts = [...events, { key: 'buy_opportunity', side: 'buy' }, { key: 'macd_flip_neg', side: 'sell' },
     { key: 'intraday_level_2026-11-05_b1', side: 'buy' }];
   browser.processEtfAlerts(alerts);
   assert.equal(tones.length, 4);
-  assert.equal(toasts.length, alerts.length);
-  assert.equal(browser.ETF_ALERT_LOG.length, alerts.length);
+  assert.equal(toasts.length, 2);
+  assert.equal(browser.ETF_ALERT_LOG.length, 2);
   browser.processEtfAlerts(alerts);
   assert.equal(tones.length, 4);
   browser.processEtfAlerts([]);
@@ -756,8 +807,62 @@ test('仅实时分时图买卖信号响两声，观察和其他提示仍记录�
   assert.equal(tones.length, 4);
 });
 
+test('仅显示当前买卖点，不再展示买卖记录或历史提示', () => {
+  const event = { key: 'intraday_rebound_2026-11-05_13:03', time: '13:03', price: 2.931, side: 'buy', title: '确认低吸', text: '分批小仓' };
+  const { browser } = soundBrowser([event]);
+  Object.assign(browser, { ETF_ALERT_TOP: 3, ETF_ALERT_EXPAND: false, escHtml: String,
+    ETF_ALERT_LOG: [{ ...event, time: '13:00', title: '历史确认低吸' }, { key: 'dn3', side: 'buy', price: 2.93, title: '日内大跌' },
+      { key: 'guard-fade-2026-11-05-fade', title: '浮盈回吐' }] });
+  browser.ETF_TRACK.alerts = [event, { key: 'premium_zone_exit', level: 'warn', title: '极高溢价' },
+    { ...event, side: 'watch', title: '止跌观察' }, { ...event, key: 'intraday_rebound_old', time: '13:00', title: '过期买点' }];
+  vm.runInContext(declaration(html, 'etfAlertsHtml'), browser);
+  const rendered = browser.etfAlertsHtml();
+  assert.match(rendered, /盘中买卖点|确认低吸 · 2\.931/);
+  assert.doesNotMatch(rendered, /极高溢价|止跌观察|过期买点|日内大跌|浮盈回吐|历史确认低吸|持有不动|买卖记录|买卖点记录|etf-alert-log/);
+  browser.ETF_TRACK.session.trading = false;
+  assert.equal(browser.etfAlertsHtml(), '');
+  browser.ETF_TRACK.session.trading = true;
+  browser.LAST_MAP.QQQ = { marketState: 'PRE', regularMarketChangePercent: -4 };
+  browser.ETF_TRACK.premarket = { stop: { qqqAbort: -3.5 } };
+  assert.equal(browser.etfTradePointActive(event), false);
+});
+
+test('未闭合、未来、缺价格与非成交信号不弹窗，风险减仓保留', () => {
+  const events = [
+    { key: 'intraday_rebound_same', time: '13:04', price: 2.94, side: 'buy' },
+    { key: 'intraday_rebound_future', time: '13:05', price: 2.94, side: 'buy' },
+    { key: 'intraday_rebound_missing', time: '13:03', side: 'buy' },
+    { key: 'intraday_weak_risk', time: '13:03', price: 2.93, side: 'sell', risk: 'weak' },
+  ];
+  const { browser, toasts } = soundBrowser(events);
+  browser.processEtfAlerts(events);
+  assert.equal(toasts.length, 1);
+  assert.equal(toasts[0].key, 'intraday_weak_risk');
+  assert.equal(browser.ETF_ALERT_LOG.length, 1);
+  browser.ETF_TRACK.quote.quoteTime = '2026-11-05 13:01';
+  assert.equal(browser.etfTradePointActive(events[3]), false);
+});
+
+test('日内涨跌、MACD、溢价、观察与触档不输出alerts，风控卖出带确认价格', () => {
+  const fixture = input(rebound, { advice: { level: 'buy', headline: '建议买入' },
+    todayBar: { isToday: true, prevBar: -1, bar: 1 },
+    ind: { price: 2.95, ma21: 2.94, prevClose: 2.92 },
+    premCross: { from: 30, to: 15, crossedDown: [18], crossedUp: [] } });
+  fixture.quote.changePct = -4;
+  fixture.intradaySignals = { actionable: true, events: [{ key: 'intraday_watch', side: 'watch', price: 2.94, time: '13:03' }] };
+  assert.deepEqual(plain(context.buildEtfAlerts(fixture)), []);
+  fixture.action = { stance: 'run', reason: '跌破失效价，已有仓位减仓' };
+  const risk = context.buildEtfAlerts(fixture);
+  assert.equal(risk.length, 1);
+  assert.equal(risk[0].key, 'action_run');
+  assert.equal(risk[0].side, 'sell');
+  assert.equal(risk[0].price, fixture.quote.price);
+  fixture.intradaySignals.actionable = false;
+  assert.deepEqual(plain(context.buildEtfAlerts(fixture)), []);
+});
+
 test('风控降为观察、过期或盘后回放和关闭声音均不响铃', () => {
-  const event = { key: 'intraday_rebound_2026-11-05_13:03', side: 'buy' };
+  const event = { key: 'intraday_rebound_2026-11-05_13:03', time: '13:03', price: 2.931, side: 'buy' };
   for (const scenario of ['blocked', 'stale', 'closed', 'muted']) {
     const { browser, tones } = soundBrowser([event]);
     if (scenario === 'blocked') browser.processEtfAlerts([{ ...event, side: 'watch' }]);
@@ -779,9 +884,9 @@ test('声音开关静默解锁音频，普通弹窗不触发声音', () => {
   assert.equal(tones.length, 0);
   assert.match(toasts[0].text, /仅分时走势/);
   const box = { appendChild() {} };
-  browser.document = { getElementById: () => box, createElement: () => ({ remove() {} }) };
+  browser.document = { getElementById: () => box, createElement: () => ({ remove() {}, setAttribute() {} }) };
   browser.escHtml = String; browser.setTimeout = () => {};
-  vm.runInContext(declaration(html, 'etfToast'), browser);
+  vm.runInContext(declaration(html, 'etfIsTradePoint') + '\n' + declaration(html, 'etfToast'), browser);
   browser.etfToast({ key: 'buy_opportunity', title: '买入机会' }, true);
   browser.etfToast({ title: '无法记录' }, false);
   assert.equal(tones.length, 0);
@@ -830,8 +935,8 @@ test('分时数据缺失时仍保留行情头，独立顶部行情区域不再�
 test('买卖弹窗标题包含信号确认价而非当前行情价', () => {
   const elements = [];
   const browser = vm.createContext({ ETF_NOTIFY: false, currentRoute: () => ({ view: 'qdii' }), escHtml: String, nowStr: () => '13:04', setTimeout() {},
-    document: { getElementById: () => ({ appendChild: el => elements.push(el) }), createElement: () => ({ remove() {} }) } });
-  vm.runInContext(declaration(html, 'etfToast'), browser);
+    document: { getElementById: () => ({ appendChild: el => elements.push(el) }), createElement: () => ({ remove() {}, setAttribute() {} }) } });
+  vm.runInContext(declaration(html, 'etfIsTradePoint') + '\n' + declaration(html, 'etfToast'), browser);
   browser.etfToast({ title: '止跌买入候选', side: 'buy', price: 2.92 }, false);
   browser.etfToast({ title: '反弹减仓候选', side: 'sell', price: 2.937 }, false);
   browser.etfToast({ title: '普通提示' }, false);
@@ -935,7 +1040,7 @@ test('联动提示不跨过ETF风控，不因上证QQQ反弹直接给买入', ()
   browser.etfMarketMotion = symbol => symbol === 'QQQ' ? rebound : null;
   browser.etfAlertsActive = () => true;
   browser.ETF_TRACK = { quote: { quoteTime: '2026-11-05 13:04', premiumPct: 17 }, positionPlan: { tier: 'try' },
-    intradaySignals: { actionable: true, guide: { buyState: '止跌确认 · 小仓候选' }, events: [{ time: '13:03', side: 'buy' }] } };
+    intradaySignals: { actionable: true, guide: { buyState: '止跌确认 · 小仓候选' }, events: [{ time: '13:03', price: 2.931, side: 'buy' }] } };
   assert.match(browser.etfMarketLinkHtml(), /低吸候选/);
   for (const premium of [20, 40, null]) {
     browser.ETF_TRACK.quote.premiumPct = premium;
@@ -953,7 +1058,7 @@ test('联动提示不跨过ETF风控，不因上证QQQ反弹直接给买入', ()
   browser.etfMarketMotion = () => drop;
   assert.match(browser.etfMarketLinkHtml(), /指数急跌 · 暂缓低吸/);
   browser.etfMarketMotion = () => rebound;
-  browser.ETF_TRACK.intradaySignals.events = [{ time: '13:03', side: 'sell' }];
+  browser.ETF_TRACK.intradaySignals.events = [{ time: '13:03', price: 2.937, side: 'sell' }];
   assert.match(browser.etfMarketLinkHtml(), /高抛候选/);
   browser.etfAlertsActive = () => false;
   assert.match(browser.etfMarketLinkHtml(), /ETF非实时交易/);
@@ -981,7 +1086,7 @@ test('当前ETF买卖确认拒绝过期行情、阻断低吸状态和最新QQQ�
   const browser = motionBrowser(); browser.etfAlertsActive = () => true;
   browser.ETF_TRACK = { quote: { quoteTime: '2026-11-05 13:04', price: 2.94, prevClose: 2.98, premiumPct: 17 },
     positionPlan: { tier: 'try' }, premarket: { stop: { qqqAbort: -3.5, pricePct: -4 } },
-    intradaySignals: { actionable: true, guide: { buyState: '止跌确认 · 小仓候选' }, events: [{ time: '13:03', side: 'buy' }] } };
+    intradaySignals: { actionable: true, guide: { buyState: '止跌确认 · 小仓候选' }, events: [{ time: '13:03', price: 2.931, side: 'buy' }] } };
   assert.equal(browser.etfCurrentTradeSignal().buy, true);
   browser.ETF_TRACK.intradaySignals.guide.buyState = '低吸仅观察';
   assert.equal(browser.etfCurrentTradeSignal().buy, false);
@@ -998,7 +1103,7 @@ test('当前ETF买卖确认拒绝过期行情、阻断低吸状态和最新QQQ�
   assert.equal(browser.etfCurrentTradeSignal(), null);
 });
 
-test('标题四字状态优先高抛风险再低吸，支持QQQ上证异动并保留价格涨跌幅', () => {
+test('标题只显示买卖点状态，指数异动不替代ETF买卖确认', () => {
   const browser = motionBrowser();
   browser.currentRoute = () => ({ view: 'etf' }); browser.document = { title: '' }; browser.DOC_TITLE_DEFAULT = '美股基金估值';
   browser.etfCurrentTradeSignal = () => ({ buy: true, sell: false });
@@ -1008,27 +1113,27 @@ test('标题四字状态优先高抛风险再低吸，支持QQQ上证异动并�
   browser.updateDocTitle();
   assert.equal(browser.document.title, '▼0.85% ¥2.9210 · 低吸候选');
   browser.etfMarketMotion = symbol => symbol === 'SSE' ? { kind: 'drop' } : null;
-  assert.equal(browser.etfTitleStatus(), '上证急跌');
+  assert.equal(browser.etfTitleStatus(), '低吸候选');
   browser.etfMarketMotion = symbol => symbol === 'QQQ' ? { kind: 'drop' } : null;
-  assert.equal(browser.etfTitleStatus(), '外盘急跌');
+  assert.equal(browser.etfTitleStatus(), '低吸候选');
   browser.etfCurrentTradeSignal = () => ({ sell: true });
   assert.equal(browser.etfTitleStatus(), '高抛候选');
   browser.etfCurrentTradeSignal = () => null;
   for (const symbol of ['SSE', 'QQQ']) for (const kind of ['surge', 'rebound']) {
     browser.etfMarketMotion = s => s === symbol ? { kind } : null;
     const state = browser.etfTitleStatus();
-    assert.ok(state.length <= 4); assert.match(state, /急拉|反弹/);
+    assert.equal(state, '暂无买卖点');
   }
   browser.etfMarketMotion = symbol => ({ kind: symbol === 'QQQ' ? 'drop' : 'surge' });
-  assert.equal(browser.etfTitleStatus(), '指数分歧');
+  assert.equal(browser.etfTitleStatus(), '暂无买卖点');
   browser.etfMarketMotion = () => null;
-  assert.equal(browser.etfTitleStatus(), '观察');
+  assert.equal(browser.etfTitleStatus(), '暂无买卖点');
   browser.ETF_LOAD_ERR = 'failed'; assert.equal(browser.etfTitleStatus(), '数据过期');
   browser.currentRoute = () => ({ view: 'qdii' }); browser.updateDocTitle();
   assert.equal(browser.document.title, '美股基金估值');
 });
 
-test('ETF停牌时标题继续显示温和回升回落反弹，保留原ETF价格且不产生买卖信号', () => {
+test('ETF停牌时保留原价格，不显示指数观察或买卖提示', () => {
   for (const symbol of ['QQQ', 'SSE']) for (const direction of [1, -1]) {
     const browser = motionBrowser();
     browser.currentRoute = () => ({ view: 'etf' }); browser.document = { title: '' }; browser.DOC_TITLE_DEFAULT = '美股基金估值';
@@ -1039,7 +1144,7 @@ test('ETF停牌时标题继续显示温和回升回落反弹，保留原ETF价�
     assert.equal(entry.trend.kind, direction > 0 ? 'rise' : 'fall');
     vm.runInContext(declaration(html, 'updateDocTitle'), browser);
     browser.updateDocTitle();
-    assert.match(browser.document.title, direction > 0 ? /回升$/ : /回落$/);
+    assert.match(browser.document.title, /暂无买卖点$/);
     assert.match(browser.document.title, /0.00% ¥2.9210/);
     assert.doesNotMatch(browser.document.title, /低吸|高抛/);
     assert.equal(browser.etfCurrentTradeSignal(), null);
@@ -1049,9 +1154,9 @@ test('ETF停牌时标题继续显示温和回升回落反弹，保留原ETF价�
   const entry = sampleMotion(browser, [0, -0.05, -0.10, -0.15, -0.18, -0.12, -0.06, 0], 'QQQ', {}, browser.Date.now() - 70000);
   assert.equal(entry.signal, null);
   assert.equal(entry.trend.kind, 'rebound');
-  assert.equal(browser.etfTitleStatus(), '外盘反弹');
+  assert.equal(browser.etfTitleStatus(), '暂无买卖点');
   browser.ETF_LOAD_ERR = 'ETF请求失败';
-  assert.equal(browser.etfTitleStatus(), '外盘反弹');
+  assert.equal(browser.etfTitleStatus(), '数据过期');
   assert.equal(browser.etfMarketMotion('QQQ', browser.Date.now() + 60000, true), null);
 });
 
@@ -1060,13 +1165,13 @@ test('停牌时指数方向分歧单独展示，过期报价和单点变化不�
   const at = browser.Date.now();
   browser.ETF_MARKET_MOTION.QQQ = { at, trend: { kind: 'rise' } };
   browser.ETF_MARKET_MOTION.SSE = { at, trend: { kind: 'fall' } };
-  assert.equal(browser.etfTitleStatus(), '指数分歧');
+  assert.equal(browser.etfTitleStatus(), '暂无买卖点');
   browser.LAST_STALE = true;
-  assert.equal(browser.etfTitleStatus(), '观察');
+  assert.equal(browser.etfTitleStatus(), '暂无买卖点');
   const flat = motionBrowser();
   const entry = sampleMotion(flat, [0, 0, 0, 0, 0, 0, 0.2, 0.2], 'QQQ', {}, at - 70000);
   assert.equal(entry.trend, null);
-  assert.equal(flat.etfTitleStatus(), '平稳观察');
+  assert.equal(flat.etfTitleStatus(), '暂无买卖点');
 });
 
 test('指数标题更新不等待ETF请求，下一轮采样仍按十秒调度', async () => {
@@ -1074,13 +1179,14 @@ test('指数标题更新不等待ETF请求，下一轮采样仍按十秒调度',
   const pending = new Promise(resolve => { resolveETF = resolve; });
   const order = [];
   const browser = vm.createContext({ LAST_MAP: {}, LAST_STALE: false, etfLastLoadTs: 0, timer: null,
+    BOTTOM_WATCH_TS: 0, fetchBottomWatch: () => { order.push('bottom'); return pending; },
     fetchQuotes: async () => ({ map: { QQQ: {} }, stale: false }), etfSampleMarketMotion: () => order.push('sample'),
     updateDocTitle: () => order.push('title'), currentRoute: () => ({ view: 'etf' }),
     loadEtfTrack: () => { order.push('etf'); return pending; }, rerender: () => order.push('render'), clearTimeout() {},
     setTimeout: (_, ms) => { order.push(ms); return 1; }, console });
   vm.runInContext(declaration(html, 'pollLoop'), browser);
   await browser.pollLoop();
-  assert.deepEqual(order, ['sample', 'title', 'etf', 'render', 10000]);
+  assert.deepEqual(order, ['sample', 'title', 'etf', 'bottom', 'render', 10000]);
   resolveETF(); await Promise.resolve();
   assert.equal(order.at(-1), 'render');
 });
@@ -1102,7 +1208,7 @@ test('guide 给出当日已见低点作为失守观察位', () => {
   assert.equal(guide.dayLow.time, '13:01');
 });
 
-test('低吸卡片把今日低点写成失守观察位，不当挂单价', () => {
+test('分时风险块保留今日低点失守观察位，不显示挂单价', () => {
   const browser = vm.createContext({ escHtml: String });
   vm.runInContext(declaration(html, 'etfTIntradayHtml'), browser);
   const m = { date: '2026-11-05', quote: { price: 2.94, quoteTime: '2026-11-05 10:32' }, live: true, tier: 'try', events: [] };
@@ -1110,24 +1216,21 @@ test('低吸卡片把今日低点写成失守观察位，不当挂单价', () =>
   const rendered = browser.etfTIntradayHtml(EtfTStrategy.evaluate([], m), m, guide, []);
   assert.match(rendered, /data-break-level/);
   assert.match(rendered, /跌破 2\.874（今日低点 10:05）即低点失守/);
-  assert.match(rendered, /要买等重新站上分时均价/);
-  assert.doesNotMatch(rendered, /<b>2\.874<\/b>/);
+  assert.match(rendered, /暂停新增仓位|不接飞刀/);
+  assert.doesNotMatch(rendered, /低吸|高抛|买入价|挂单价|<b>2\.874<\/b>/);
   const noLow = browser.etfTIntradayHtml(EtfTStrategy.evaluate([], m), m, { ...guide, dayLow: null }, []);
   assert.doesNotMatch(noLow, /data-break-level/);
 });
 
-test('失守位与成本止损贴近时合并成一句，不并列两个价格', () => {
+test('风险块不从已移除的买入参考价推算成本止损', () => {
   const browser = vm.createContext({ escHtml: String });
   vm.runInContext(declaration(html, 'etfTIntradayHtml'), browser);
   const m = { date: '2026-11-05', quote: { price: 2.9, quoteTime: '2026-11-05 10:32' }, live: true, tier: 'try', events: [] };
   const guide = { asOf: '10:31', lowBand: { low: 2.886, high: 2.89 }, highBand: null, highHold: true,
     stopPrice: 2.872, dayLow: { price: 2.874, time: '10:05' } };
-  const merged = browser.etfTIntradayHtml(EtfTStrategy.evaluate([], m), m, guide, []);
-  assert.match(merged, /即低点失守 = 本笔止损（约 -0\.5%）/);
-  assert.doesNotMatch(merged, /低吸止损/);
-  // 止损离失守位太远时不能合并，否则等于把 -2.5% 的亏损说成 -0.5%
-  const far = browser.etfTIntradayHtml(EtfTStrategy.evaluate([], m), m, { ...guide, stopPrice: 2.814 }, []);
-  assert.match(far, /即低点失守：/);
-  assert.doesNotMatch(far, /本笔止损/);
-  assert.match(far, /低吸止损 2\.814（-0\.5%）/);
+  for (const stopPrice of [2.872, 2.814]) {
+    const rendered = browser.etfTIntradayHtml(EtfTStrategy.evaluate([], m), m, { ...guide, stopPrice }, []);
+    assert.match(rendered, /跌破 2\.874（今日低点 10:05）即低点失守/);
+    assert.doesNotMatch(rendered, /本笔止损|低吸止损|2\.872|2\.814|买入价/);
+  }
 });

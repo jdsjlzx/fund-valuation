@@ -120,11 +120,11 @@ test('走弱升级为破位不等待再次10分钟，持续破位不重复', () 
 });
 
 test('ETF持续偏弱即使外盘涨也优先显示禁止追涨标题', () => {
-  const browser = vm.createContext({ etfCurrentTradeSignal: () => ({ reduceRisk: true }), etfMarketMotion: () => null });
+  const browser = vm.createContext({ ETF_LOAD_ERR: null, etfCurrentTradeSignal: () => ({ reduceRisk: true }), etfMarketMotion: () => null });
   vm.runInContext(declaration(html, 'etfTitleStatus'), browser);
-  assert.equal(browser.etfTitleStatus(), '走弱减仓');
+  assert.equal(browser.etfTitleStatus(), '风险减仓');
   browser.etfCurrentTradeSignal = () => ({ weakness: { kind: 'weak' } });
-  assert.equal(browser.etfTitleStatus(), '偏弱勿追');
+  assert.equal(browser.etfTitleStatus(), '暂无买卖点');
 });
 
 test('走弱事件使已存买入信号即时降为观察而非继续提示买入', () => {
@@ -132,8 +132,7 @@ test('走弱事件使已存买入信号即时降为观察而非继续提示买�
   ctx.intradaySignals = context.buildEtfIntradaySignals(ctx);
   ctx.intradaySignals.events.push({ key: 'intraday_rebound_fake', time: '13:04', side: 'buy', title: '买入候选' });
   const event = context.buildEtfAlerts(ctx).find(e => e.key === 'intraday_rebound_fake');
-  assert.equal(event.side, 'watch');
-  assert.match(event.title, /禁止买入/);
+  assert.equal(event, undefined);
 });
 
 test('图表显示强弱和减仓价格，偏弱仍保留回放标记而非当前买入', () => {
@@ -142,9 +141,6 @@ test('图表显示强弱和减仓价格，偏弱仍保留回放标记而非当�
     etfTMarket: () => ({ date: ctx.today, quote: ctx.quote, live: false }), ETF_TRACK: ctx, etfChartWidth: () => 360, escHtml: String, etfHeroHtml: () => '', etfSessionQuoteHtml: () => '', etfMarketLinkHtml: () => '', etfQuoteInlineHtml: () => '' });
   vm.runInContext(['etfIntradayOffset', 'etfChaseGateHtml', 'etfTIntradayHtml', 'etfTReferenceAt', 'etfIntradayHtml'].map(n => declaration(html, n)).join('\n'), browser);
   const rendered = browser.etfIntradayHtml();
-  assert.match(rendered, /data-etf-strength/);
-  assert.match(rendered, /偏弱 · 禁止追涨/);
-  assert.match(rendered, /减 2.973/);
-  assert.match(rendered, /（回放）/);
-  assert.match(rendered, /偏强不等于允许买入/);
+  assert.doesNotMatch(rendered, /data-etf-strength|偏弱 · 禁止追涨|偏强不等于允许买入/);
+  assert.match(rendered, /风险减 2.973/);
 });

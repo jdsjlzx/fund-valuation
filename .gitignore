@@ -38,3 +38,6 @@ data/futures-hist.json
 
 # Alpaca 夜盘 key（含密钥，切勿提交）
 data/alpaca.json
+
+# 临时调试抓取快照（不入库）
+tmp-*.json

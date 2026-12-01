@@ -1288,7 +1288,6 @@
     .etf-eye-panel .etf-history-stat b { color: var(--etf-eye-text); }
     .etf-eye-panel .etf-history-stat span { color: var(--etf-eye-sub); }
     .etf-eye-panel .etf-premarket-adj-item { color: var(--etf-eye-sub); }
-    .etf-alert-log { margin-top: 5px; }
 
     .etf-hero { margin-bottom: 7px; }
     .etf-hero-title { display: flex; align-items: baseline; justify-content: space-between; gap: 4px 12px; flex-wrap: wrap; }
@@ -1540,14 +1539,6 @@
       .etf-chart-wrap { --etf-price-line: #2a78d6; --etf-avg-line: #eb6834; }
     }
 
-    .etf-intraday-guide { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; margin: 6px 0; }
-    .etf-guide-card { padding: 6px 7px; border-radius: 6px; background: var(--etf-panel); font-size: 10px; line-height: 1.5; min-width: 0; }
-    .etf-guide-card.buy { border-left: 3px solid var(--up); }
-    .etf-guide-card.sell { border-left: 3px solid var(--down); }
-    .etf-guide-card b { display: block; color: var(--text-primary); }
-    .etf-guide-card span { color: var(--text-secondary); }
-    @media (max-width: 380px) { .etf-intraday-guide { grid-template-columns: 1fr; } }
-
     /* ── 恐慌预警与买入条件 ── */
     .etf-panic {
       margin-top: 8px; padding: 8px 10px 9px; border-radius: 9px; scroll-margin-top: 56px;
@@ -1692,6 +1683,31 @@
     }
     .etf-review-note { font-size: 10.5px; line-height: 1.55; color: var(--text-secondary); }
 
+    .bottom-watch { margin: 10px 12px; padding: 12px; border: 1px solid var(--border-header); border-radius: 10px; background: var(--bg-secondary); }
+    .bottom-watch-toggle { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; padding: 0; border: 0; background: transparent; color: var(--text-primary); text-align: left; cursor: pointer; }
+    .bottom-watch-toggle strong { font-size: 14px; }
+    .bottom-watch-toggle span { flex-shrink: 0; font-size: 11px; color: var(--text-secondary); }
+    .bottom-watch-toggle:focus-visible { outline: 2px solid var(--text-secondary); outline-offset: 4px; }
+    .bottom-watch.collapsed .bottom-watch-body { display: none; }
+    .bottom-watch p { margin: 6px 0; font-size: 11px; line-height: 1.6; color: var(--text-secondary); overflow-wrap: anywhere; }
+    .bottom-watch-controls { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; }
+    .bottom-watch-controls label { font-size: 11px; color: var(--text-secondary); display: flex; align-items: center; gap: 5px; }
+    .bottom-watch select { max-width: 100%; background: var(--btn-bg); color: var(--text-primary); border: 1px solid var(--btn-border); border-radius: 5px; padding: 5px; }
+    .bottom-watch-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+    .bottom-watch-card { min-width: 0; padding: 9px; border: 1px solid var(--border-header); border-radius: 7px; }
+    .bottom-watch-card strong { font-size: 12px; color: var(--text-primary); }
+    .bottom-watch-card span { display: block; margin-top: 5px; font-size: 11px; color: var(--text-primary); }
+    .bottom-watch-card small { display: block; margin-top: 5px; color: var(--text-secondary); font-size: 10px; }
+    .bottom-watch-detail { margin-top: 10px; padding: 10px; background: var(--etf-panel); border: 1px solid var(--border-header); border-radius: 7px; }
+    .bottom-watch-detail h3 { font-size: 13px; color: var(--text-primary); }
+    .bottom-watch-metrics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px 10px; margin: 9px 0; font-size: 11px; font-variant-numeric: tabular-nums; color: var(--text-primary); }
+    .bottom-watch details { margin-top: 9px; font-size: 11px; color: var(--text-secondary); }
+    .bottom-watch summary { cursor: pointer; padding: 5px 0; }
+    .bottom-watch-table-wrap { overflow-x: auto; }
+    .bottom-watch table { width: 100%; border-collapse: collapse; font-size: 10px; }
+    .bottom-watch th, .bottom-watch td { padding: 7px 5px; text-align: left; border-bottom: 1px solid var(--border-header); color: var(--text-primary); }
+    @media (max-width: 420px) { .bottom-watch-card { padding: 7px; } .bottom-watch-card strong { font-size: 11px; } }
+
     /* ── 盘中提示 ── */
     .etf-alerts { display: flex; flex-direction: column; gap: 5px; }
     .etf-alert {
@@ -1765,8 +1781,6 @@
     .etf-intraday-scroll > svg { max-width: none; }
     .etf-intraday-axis { position: absolute; left: 0; top: 0; pointer-events: none; }
     .etf-t-intraday { margin: 6px 0; color: var(--text-secondary); }
-    .etf-t-intraday b { color: var(--text-primary); }
-    .etf-t-intraday .etf-guide-card b { font-size: 18px; font-variant-numeric: tabular-nums; }
     .etf-intraday-readout { min-height: 32px; margin: 5px 0; padding: 5px 7px; background: var(--etf-panel); color: var(--text-secondary); font-size: 10px; line-height: 1.6; font-variant-numeric: tabular-nums; }
     .etf-intraday-scroll:focus-visible { outline: 2px solid var(--text-secondary); outline-offset: -2px; }
     .etf-cycle-form, .etf-trade-form.etf-cycle-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; padding: 7px 0; }
@@ -2091,20 +2105,6 @@
       color: var(--text-muted); font-size: 15px; line-height: 1;
     }
     .etf-guard-side button:active { color: var(--text-primary); }
-    .etf-alert-log { margin-top: 7px; display: flex; flex-direction: column; gap: 5px; }
-    .etf-alert-log-item {
-      display: grid; grid-template-columns: 42px 1fr; gap: 7px;
-      font-size: 10.5px; line-height: 1.45; color: var(--text-secondary);
-      padding: 6px 7px; border-radius: 6px; border: 1px solid var(--border-badge);
-      background: var(--etf-panel);
-    }
-    .etf-alert-log-item.danger { border-left: 3px solid #e84c3d; }
-    .etf-alert-log-item.warn   { border-left: 3px solid #e8a03d; }
-    .etf-alert-log-item.good   { border-left: 3px solid #2ebd85; }
-    .etf-alert-log-item.info   { border-left: 3px solid #8899aa; }
-    .etf-alert-log-time { color: var(--text-muted); font-variant-numeric: tabular-nums; }
-    .etf-alert-log-title { display: block; font-weight: 700; color: var(--text-primary); margin-bottom: 1px; }
-    .etf-alert-log-text { display: block; }
   </style>
 </head>
 <body>
@@ -2490,6 +2490,136 @@ async function fetchIndexMacd() {
   } catch (e) { console.error('[index-macd]', e); }
 }
 
+let BOTTOM_WATCH = null;
+let BOTTOM_WATCH_ERROR = null;
+let BOTTOM_WATCH_LOADING = false;
+let BOTTOM_WATCH_TS = 0;
+let BOTTOM_WATCH_MARKET = 'sh';
+let BOTTOM_WATCH_DATE = '';
+let BOTTOM_WATCH_ETF_DATE = '';
+let BOTTOM_WATCH_HISTORY_OPEN = false;
+const BOTTOM_WATCH_OPEN = (() => {
+  const state = { macd: false, etf: false };
+  try {
+    for (const scope of ['macd', 'etf']) state[scope] = localStorage.getItem(`bottom-watch-${scope}-collapsed`) === '0';
+  } catch {}
+  return state;
+})();
+const BOTTOM_WATCH_SEEN = new Map();
+let BOTTOM_WATCH_LOG = (() => {
+  try {
+    const rows = JSON.parse(localStorage.getItem('bottom-watch-observed') || '[]');
+    return Array.isArray(rows) ? rows.filter(r => r && r.key && r.snapshot && r.observedAt).slice(-100) : [];
+  } catch { return []; }
+})();
+
+function recordBottomWatch(market) {
+  const cur = market.current;
+  if (!cur || BOTTOM_WATCH_LOG.some(r => r.key === market.key && r.snapshot.date === cur.date && r.snapshot.stage === cur.stage)) return;
+  BOTTOM_WATCH_LOG.push({ key: market.key, observedAt: new Date().toISOString(), snapshot: { ...cur } });
+  BOTTOM_WATCH_LOG = BOTTOM_WATCH_LOG.slice(-100);
+  try { localStorage.setItem('bottom-watch-observed', JSON.stringify(BOTTOM_WATCH_LOG)); } catch {}
+}
+
+async function fetchBottomWatch() {
+  if (BOTTOM_WATCH_LOADING) return;
+  BOTTOM_WATCH_LOADING = true;
+  BOTTOM_WATCH_TS = Date.now();
+  try {
+    const r = await fetch('/api/bottom-watch');
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    const data = await r.json();
+    if (!data.success) throw new Error(data.error || '观察数据获取失败');
+    BOTTOM_WATCH = data;
+    BOTTOM_WATCH_ERROR = null;
+    processBottomWatchAlerts(data);
+  } catch (e) {
+    BOTTOM_WATCH_ERROR = e.message;
+  } finally {
+    BOTTOM_WATCH_LOADING = false;
+    updateBottomWatch();
+  }
+}
+
+function processBottomWatchAlerts(data) {
+  for (const market of data.markets || []) {
+    const cur = market.current;
+    if (!cur || market.error || market.stale || data.stale || cur.stale) continue;
+    recordBottomWatch(market);
+    const previous = BOTTOM_WATCH_SEEN.get(market.key);
+    if (previous && cur.date < previous.date) continue;
+    BOTTOM_WATCH_SEEN.set(market.key, { date: cur.date, stage: cur.stage });
+    if (market.key === 'etf' || currentRoute().view === 'etf' || !previous || previous.date >= cur.date || previous.stage === cur.stage || cur.stage === 'neutral') continue;
+    etfToast({ key: `bottom_${market.key}_${cur.date}_${cur.stage}`, marketLabel: market.name,
+      level: cur.stage === 'invalid' ? 'danger' : 'info', title: `${market.name} · ${cur.label}`,
+      text: `${cur.date} 收盘确认：${cur.reason}；次交易时段重新评估，不是即时下单指令。`, time: `${cur.date} 收盘` }, false);
+  }
+}
+
+function setBottomWatchMarket(value) {
+  BOTTOM_WATCH_MARKET = value;
+  BOTTOM_WATCH_DATE = '';
+  updateBottomWatch(true);
+}
+
+function setBottomWatchDate(value, scope = 'macd') {
+  if (scope === 'etf') BOTTOM_WATCH_ETF_DATE = value;
+  else BOTTOM_WATCH_DATE = value;
+  updateBottomWatch(true);
+}
+
+function toggleBottomWatch(scope, button) {
+  const open = !BOTTOM_WATCH_OPEN[scope];
+  BOTTOM_WATCH_OPEN[scope] = open;
+  try { localStorage.setItem(`bottom-watch-${scope}-collapsed`, open ? '0' : '1'); } catch {}
+  button.closest('.bottom-watch').classList.toggle('collapsed', !open);
+  button.setAttribute('aria-expanded', String(open));
+  button.querySelector('span').textContent = open ? '收起 ▴' : '展开 ▾';
+}
+
+function bottomWatchHtml(scope = 'macd') {
+  const data = BOTTOM_WATCH;
+  const open = BOTTOM_WATCH_OPEN[scope];
+  const wrap = body => `<section class="bottom-watch${open ? '' : ' collapsed'}"><button type="button" class="bottom-watch-toggle" aria-expanded="${open}" aria-controls="bottom-watch-body-${scope}" onclick="toggleBottomWatch('${scope}', this)"><strong>底部观察 · 分阶段提示</strong><span>${open ? '收起 ▴' : '展开 ▾'}</span></button><div class="bottom-watch-body" id="bottom-watch-body-${scope}">${body}</div></section>`;
+  const heading = '<p>底部关注 → 试仓确认 → 加仓确认；失败时撤回。仅用已收盘数据，不预告必涨，不给重仓抄底指令。</p>';
+  const etfOnly = scope === 'etf';
+  if (!data) return wrap(`${heading}<p>${BOTTOM_WATCH_ERROR ? `加载失败：${escHtml(BOTTOM_WATCH_ERROR)}` : etfOnly ? '正在加载纳指科技 ETF 技术指标…' : '正在加载 A 股与美股技术指标…'}</p>`);
+  const markets = (data.markets || []).filter(m => etfOnly ? m.key === 'etf' : m.key !== 'etf');
+  if (!markets.length) return wrap(`${heading}<p>${etfOnly ? '暂无纳指科技 ETF 数据。' : '暂无可用市场数据。'}</p>`);
+  const market = markets.find(m => m.key === BOTTOM_WATCH_MARKET) || markets[0];
+  const date = etfOnly ? BOTTOM_WATCH_ETF_DATE : BOTTOM_WATCH_DATE;
+  const history = market.history || [];
+  const selected = date ? history.find(r => r.date === date) : market.current;
+  const cur = selected || market.current;
+  const replay = !!(date && selected);
+  const unavailable = !!(BOTTOM_WATCH_ERROR || data.stale || market.stale || market.error || cur && cur.stale);
+  const num = (v, places = 2) => Number.isFinite(v) ? v.toFixed(places) : '—';
+  const summary = markets.map(m => `<article class="bottom-watch-card"><strong>${escHtml(m.name)}</strong><span>${escHtml(m.current ? m.current.label : '数据不足')}${m.error || m.stale || data.stale || BOTTOM_WATCH_ERROR ? ' · 暂停候选' : m.current && m.current.chase ? ' · 勿追涨' : ''}</span><small>${escHtml(m.current ? m.current.date + ' 收盘' : m.error || '至少需要60根日K')}</small></article>`).join('');
+  const marketOptions = markets.map(m => `<option value="${escHtml(m.key)}" ${m.key === market.key ? 'selected' : ''}>${escHtml(m.name)}</option>`).join('');
+  const dates = [...history].reverse().map(r => `<option value="${escHtml(r.date)}" ${replay && r.date === date ? 'selected' : ''}>${escHtml(r.date)} · ${escHtml(r.label)}</option>`).join('');
+  const budget = cur && cur.candidate && !unavailable ? `技术候选：该标的计划预算累计上限 ${num(cur.capPlanPct, 0)}%（不是总资产比例，不是每次再买这么多；不是下单许可）` : '新增预算 0% · 仅观察，等待确认或追涨风险解除';
+  const detail = cur ? `<div class="bottom-watch-detail"><h3>${escHtml(market.name)} · ${escHtml(cur.label)}${replay ? ' · 历史重算' : ' · 收盘确认'}</h3>
+    <p>${escHtml(cur.date)} · 收盘参考 ${num(cur.close, 3)}；${replay ? '当日数据逐日重算，不代表当时实际推送，不模拟当日成交。' : '次交易时段结合新行情评估，不能按这个收盘价追认成交。'}</p>
+    <p>${escHtml(cur.reason)}</p><p><b>${escHtml(budget)}</b></p>
+    ${Number.isFinite(cur.invalidBelow) ? `<p>失效观察线 ${num(cur.invalidBelow, 3)} · 收盘跌破后暂停加仓，不保证该价能成交。</p>` : ''}
+    <div class="bottom-watch-metrics"><span>RSI14 ${num(cur.rsi14)}</span><span>MACD柱 ${num(cur.macdHist, 3)}</span><span>MA5 ${num(cur.ma5, 3)}</span><span>MA20 ${num(cur.ma20, 3)}</span><span>MA60 ${num(cur.ma60, 3)}</span><span>两交易日涨幅 ${num(cur.twoDayChangePct)}%</span><span>量 / 前5日均量 ${num(cur.volumeRatio)} 倍${market.market === 'US' ? '（半日市与全天不可直接比）' : ''}</span><span>布林下轨 ${num(cur.bollLow, 3)}</span><span>布林上轨 ${num(cur.bollHigh, 3)}</span></div>
+    ${market.premiumReference && !replay ? `<p>ETF参考溢价 ${num(market.premiumReference.pct)}% · ${escHtml(market.premiumReference.time || '')}。${escHtml(market.premiumReference.note)}；核验前不据技术候选直接下单。</p>` : ''}
+    ${unavailable ? `<p>数据延迟或缺失：${escHtml(BOTTOM_WATCH_ERROR || market.error || '暂停所有新增仓位候选；历史状态不可当作当前买点。')}</p>` : ''}
+    <details><summary>本机实际观察记录（非历史补录）</summary>${BOTTOM_WATCH_LOG.filter(r => r.key === market.key && (!replay || r.snapshot.date <= cur.date)).slice(-8).reverse().map(r => `<p>${escHtml(r.observedAt.replace('T', ' ').slice(0, 19))} UTC · ${escHtml(r.snapshot.date)} 收盘 · ${escHtml(r.snapshot.label)} · 参考 ${num(r.snapshot.close, 3)} · ${escHtml(r.snapshot.reason)}</p>`).join('') || '<p>尚无本机实际观察记录。</p>'}<p>仅在本浏览器保存，首次看到旧收盘数据也按实际读取时间登记，不声称提前发出；清除浏览器数据后会丢失。</p></details>
+    <details ${BOTTOM_WATCH_HISTORY_OPEN ? 'open' : ''} ontoggle="BOTTOM_WATCH_HISTORY_OPEN = this.open"><summary>近期阶段变化（历史重算，非推送记录）</summary><div class="bottom-watch-table-wrap"><table><thead><tr><th>日期</th><th>阶段</th><th>当时依据</th></tr></thead><tbody>${(market.events || []).filter(e => !replay || e.date <= cur.date).slice(-12).reverse().map(e => `<tr><td>${escHtml(e.date)}</td><td>${escHtml(e.label)}</td><td>${escHtml(e.reason)}</td></tr>`).join('') || '<tr><td colspan="3">所选区间暂无阶段变化</td></tr>'}</tbody></table></div></details></div>` : `<p>${escHtml(market.error || '有效日K不足60根，暂不生成确认。')}</p>`;
+  return wrap(`${heading}${etfOnly ? '' : `<div class="bottom-watch-grid">${summary}</div>`}<div class="bottom-watch-controls">${etfOnly ? '' : `<label>市场<select onchange="setBottomWatchMarket(this.value)">${marketOptions}</select></label>`}<label>时点<select onchange="setBottomWatchDate(this.value, '${etfOnly ? 'etf' : 'macd'}')"><option value="">最新已收盘</option>${dates}</select></label></div>${detail}<p>规则未经收益回测；多项价格指标并非独立证据。首次打开只展示状态，页面在线观察到新的收盘阶段变化才弹出提示。</p>`);
+}
+
+function updateBottomWatch(force = false) {
+  for (const id of ['bottom-watch-macd', 'bottom-watch-etf']) {
+    const el = document.getElementById(id);
+    if (el && (force || !el.querySelector('select:focus'))) {
+      const html = bottomWatchHtml(id === 'bottom-watch-etf' ? 'etf' : 'macd');
+      if (el.innerHTML !== html) el.innerHTML = html;
+    }
+  }
+}
+
 function toggleMaAlert(bar) {
   const section = bar.closest('.ma-alert-section');
   const collapsed = section.classList.toggle('collapsed');
@@ -2631,7 +2761,6 @@ function macdSectionHtml() {
   const indices = [
     { key: 'ndx',     label: '纳斯达克100 (QQQ)' },
     { key: 'kospi',   label: 'KOSPI' },
-    { key: 'ndxTech', label: '纳指科技ETF (sz159509)' },
     { key: 'nky',     label: '日经ETF (sh513520)' },
     { key: 'sh',      label: '上证' },
     { key: 'cy',      label: '创业板' },
@@ -2686,9 +2815,9 @@ function macdSectionHtml() {
     }).join('');
 
     return `
-      <div class="macd-card" ${label.includes('159509') ? 'onclick="go(\'#/etf\')" style="cursor:pointer"' : ''}>
+      <div class="macd-card">
         <div class="macd-card-header">
-          <span class="macd-card-name">${label}${label.includes('159509') ? '<span style="color:#4a9fe0;font-size:9px;margin-left:4px;">详情 ›</span>' : ''}</span>
+          <span class="macd-card-name">${label}</span>
           <span class="macd-card-dif ${difCls}">${difTxt}</span>
         </div>
         <div class="macd-chart-wrap">
@@ -2868,6 +2997,7 @@ function renderMacdView() {
     ${tabbarHtml('macd')}
     <div class="status-bar">MACD 买卖信号与均线风险预警&ensp;更新于 ${nowStr()}<span class="${LAST_STALE ? 'dot' : 'dot live'}"></span>
     </div>
+    <div id="bottom-watch-macd">${bottomWatchHtml()}</div>
     ${macdSectionHtml()}
     ${maAlertSectionHtml()}
     <div class="footer">数据来源：新浪财经 · 腾讯财经<br>10秒自动刷新</div>
@@ -2899,11 +3029,16 @@ let ETF_ALERT_LOG = (() => {
   } catch { return []; }
 })();
 let ETF_ALERT_EXPAND = false;   // 当前提示：是否展开全部（默认只列 Top3）
-let ETF_ALERT_LOG_OPEN = false; // 「提示记录」是否展开
 let ETF_PLAN_OPEN = false;
 let ETF_BT_OPEN = new Set();    // 策略对比：已展开交易日期明细的策略（按下标）
 let ETF_RENDERED_DATE = null;   // 已整页渲染对应的交易日（跨日时整页重绘）
 let ETF_INTRADAY_VIEW = { date: null, offset: 0, follow: true };
+let ETF_MA250_WATCH = (() => {
+  try {
+    const state = JSON.parse(localStorage.getItem('etf-159509-ma250-watch') || 'null');
+    return state && Array.isArray(state.notified) ? state : null;
+  } catch { return null; }
+})();
 const ETF_T_RULES_KEY = 'etf-159509-t-rules';
 const ETF_T_SAMPLES_KEY = 'etf-159509-t-samples';
 let ETF_T_RULES = (() => { try { return { ...EtfTStrategy.defaults, ...JSON.parse(localStorage.getItem(ETF_T_RULES_KEY) || '{}'), fraction: 0.2 }; } catch { return { ...EtfTStrategy.defaults }; } })();
@@ -3007,19 +3142,21 @@ async function loadEtfTrack() {
     ETF_LOAD_ERR = null;
     ETF_STALE = !!json.stale;
     processEtfAlerts(json.alerts || []);
+    etfCheckMa250();
     try { etfFadeCheck(); } catch (e) { console.error('etf fade check failed:', e); }   // 浮盈回吐：维护当日高点并（首次触发时）提醒
     etfGuardRender();     // 横幅挂在 #app 之外，任何页签常驻
     etfTUpdate();
     updateDocTitle();
   } catch (e) {
     ETF_LOAD_ERR = e.message;
+    etfCheckMa250();
   } finally {
     ETF_LOADING = false;
   }
 }
 
 // 「该出手了」类提示：首次打开页面也要弹（否则开盘时条件已满足就静默错过）
-const ETF_ALERT_URGENT = /^(buy_opportunity|buy_probe|premium_cross_dn|macd_flip_pos|macd_flip_neg|break_ma21|intraday_level|intraday_rebound|intraday_pullback|intraday_weak|tcycle_|action_run)/;
+const ETF_ALERT_URGENT = /^(break_ma21|intraday_rebound|intraday_pullback|intraday_weak|tcycle_|action_run)/;
 
 // 新提示 → 浮层 + 提示音 +（可选）桌面通知
 // 首次加载只登记；但「买入机会 / 减仓信号 / 穿越买入线」这类会照常弹出
@@ -3032,18 +3169,71 @@ function etfAlertsActive(now = Date.now()) {
     && ((min >= 570 && min <= 690) || (min >= 780 && min < 900)));
 }
 
+function etfCheckMa250(now = Date.now()) {
+  const t = ETF_TRACK, q = t && t.quote, ind = t && t.ind;
+  const date = new Date(now + 8 * 3600_000).toISOString().slice(0, 10);
+  const at = q && q.quoteTime ? Date.parse(q.quoteTime.replace(' ', 'T') + '+08:00') : NaN;
+  if (!ETF_MA250_WATCH || ETF_MA250_WATCH.date !== date) ETF_MA250_WATCH = { date, notified: [] };
+  const state = ETF_MA250_WATCH;
+  const save = () => { try { localStorage.setItem('etf-159509-ma250-watch', JSON.stringify(state)); } catch {} };
+  if (ETF_STALE || ETF_LOAD_ERR || !etfAlertsActive(now) || !q || q.quoteDate !== date || !(q.volume > 0)
+    || !Number.isFinite(q.price) || q.price <= 0 || !ind || !Number.isFinite(ind.ma250) || ind.ma250 <= 0
+    || !Number.isFinite(at) || now - at > 90000 || at > now + 5000) {
+    state.last = null; save(); return null;
+  }
+  const side = q.price > ind.ma250 ? 'above' : q.price < ind.ma250 ? 'below' : null;
+  const last = state.last;
+  if (last && at <= last.at) return null;
+  const sameBasis = last && last.ma250 === ind.ma250 && last.basisDate === ind.ma250Date;
+  const crossing = side && last && last.side && side !== last.side && sameBasis && at - last.at <= 120000;
+  state.last = { at, side: side || (sameBasis && last.side) || null, ma250: ind.ma250, basisDate: ind.ma250Date };
+  let alert = null;
+  if (crossing && !state.notified.includes(side)) {
+    state.notified.push(side);
+    alert = { key: `ma250_${date}_${side}`, level: side === 'below' ? 'warn' : 'info', time: q.quoteTime.slice(11, 16),
+      title: `${side === 'below' ? '跌破' : '站回'}250日均线 · ${q.price.toFixed(3)}`,
+      text: `250日均线 ${ind.ma250.toFixed(3)}（截至 ${ind.ma250Date}）；仅位置提醒，不是买卖或加仓指令。` };
+  }
+  save();
+  if (alert) etfToast(alert, false);
+  return alert;
+}
+
 // 同 key 提示的复现冷却：条件解除后允许再次提示，但阈值型提示（up3/dn15 等）在
 // 边缘抖动时会反复触发（服务端 20s 缓存 + 10s 轮询加剧），10 分钟内复现的同 key 不再弹
 const ETF_ALERT_COOLDOWN_MS = 10 * 60_000;
 const ETF_ALERT_COOLDOWN = new Map();   // key → 解除时间戳
 
+function etfIsTradePoint(a) {
+  return !!(a && /^(intraday_(rebound|pullback|weak)_|tcycle_|action_run$|break_ma21$)/.test(a.key || '')
+    && (a.side === 'buy' || a.side === 'sell') && Number.isFinite(a.price) && a.price > 0);
+}
+
+function etfTradePointActive(a) {
+  if (!etfIsTradePoint(a)) return false;
+  const trade = etfCurrentTradeSignal();
+  if (!trade) return false;
+  if (String(a.key || '').startsWith('tcycle_')) return true;
+  if (a.side === 'buy' && !trade.canBuy) return false;
+  if (['action_run', 'break_ma21'].includes(a.key)) return a.side === 'sell';
+  const q = ETF_TRACK.quote;
+  const minute = value => Number(value.slice(0, 2)) * 60 + Number(value.slice(3));
+  const age = minute(q.quoteTime.slice(11, 16)) - minute(a.time || '');
+  return age >= 1 && age <= 2 && (ETF_TRACK.intradaySignals.events || []).some(e => e.key === a.key && e.side === a.side);
+}
+
 function processEtfAlerts(alerts) {
   if (!etfAlertsActive()) {
     etfAlertLogToday();
     ETF_ALERT_SEEN = null;
-    document.querySelectorAll('#toast-box .toast').forEach(el => el.remove());
+    document.querySelectorAll('#toast-box .toast:not([data-bottom-watch])').forEach(el => el.remove());
     return;
   }
+  alerts = alerts.filter(etfTradePointActive);
+  const activeKeys = new Set(alerts.map(a => a.key));
+  document.querySelectorAll('#toast-box .toast[data-trade-key]').forEach(el => {
+    if (!activeKeys.has(el.dataset.tradeKey)) el.remove();
+  });
   const first = ETF_ALERT_SEEN === null;
   if (first) ETF_ALERT_SEEN = new Set();
   const nowTs = Date.now();
@@ -3109,6 +3299,8 @@ function etfToast(a, urgent) {
   const el = document.createElement('div');
   const level = ['good', 'warn', 'danger', 'info'].includes(a.level) ? a.level : 'info';
   el.className = `toast ${level}${urgent ? ' urgent' : ''}`;
+  if (a.marketLabel) el.setAttribute('data-bottom-watch', '');
+  if (etfIsTradePoint(a)) el.setAttribute('data-trade-key', a.key);
   const title = (a.title || '提示') + (Number.isFinite(a.price) && (a.side === 'buy' || a.side === 'sell') ? ` · ${a.price.toFixed(3)}` : '');
   el.innerHTML = `<div class="toast-title">${escHtml(title)}</div><div class="toast-text">${escHtml(a.text || '')}</div><div class="toast-time">${escHtml(a.time || nowStr())}</div>`;
   el.onclick = () => el.remove();
@@ -3128,7 +3320,7 @@ function etfToast(a, urgent) {
   }
   if (ETF_NOTIFY && 'Notification' in window && Notification.permission === 'granted') {
     try {
-      const n = new Notification(`159509 · ${title}`, { body: a.text || '', tag: a.key || undefined, silent: true });
+      const n = new Notification(`${a.marketLabel || '159509'} · ${title}`, { body: a.text || '', tag: a.key || undefined, silent: true });
       n.onclick = () => { try { window.focus(); n.close(); } catch { /* 忽略 */ } };
     } catch { /* 忽略 */ }
   }
@@ -3248,9 +3440,6 @@ function etfFadeCheck() {
     const time = (q.quoteTime || '').slice(11, 16);
     const a = etfFadeAlert(r, { price, time, date });
     ETF_FADE.warn = { ...a, at: Date.now() };
-    etfRecordAlert(a, time, false);
-    etfToast(a, true);
-    etfBeep();
   }
   etfSaveFade();
   return r;
@@ -3328,7 +3517,7 @@ function etfGuardRender() {
       slot.id = 'etf-guard-slot';
       document.body.insertBefore(slot, document.getElementById('app') || null);
     }
-    const html = etfGuardBarHtml(etfGuardState());
+    const html = currentRoute().view === 'etf' ? '' : etfGuardBarHtml(etfGuardState());
     if (slot.innerHTML !== html) slot.innerHTML = html;
   } catch (e) { console.error('etf guard render failed:', e); }
 }
@@ -3336,14 +3525,11 @@ function etfGuardRender() {
 function etfGuardState() {
   const t = ETF_TRACK;
   if (!t || ETF_LOAD_ERR) return null;
-  const market = etfTMarket();
-  // 回吐提醒只挂 45 分钟：之后再贴「已跌回成本」会变成误导（价格可能已经反弹）
-  const fresh = ETF_FADE && ETF_FADE.warn && (!ETF_FADE.warn.at || Date.now() - ETF_FADE.warn.at <= 45 * 60_000);
-  const fade = fresh && ETF_FADE.date === market.date ? ETF_FADE.warn : null;
-  const item = etfGuardBuild({ date: market.date, quote: market.quote, live: market.live, stale: market.stale,
-    signals: t.intradaySignals || {}, fade });
-  if (!item) return null;
-  return etfGuardIsDismissed(item.key) ? null : item;
+  const alert = (t.alerts || []).find(a => a.side === 'sell' && etfTradePointActive(a));
+  if (!alert) return null;
+  const key = `guard-trade-${t.today}-${alert.key}-${alert.time}`;
+  if (etfGuardIsDismissed(key)) return null;
+  return { ...alert, key, kind: 'sell', tag: '卖出', title: `${alert.title} · ${alert.price.toFixed(3)}` };
 }
 
 // 买入拦截（纯计算）：破位 / 追涨闸门 block 时不允许一键记账
@@ -3465,7 +3651,8 @@ function etfCurrentTradeSignal(now = Date.now()) {
   if (ETF_LOAD_ERR || !etfAlertsActive(now) || !signals || !signals.actionable || !Number.isFinite(quoteAt) || now - quoteAt > 90000 || quoteAt > now + 5000) return null;
   const minuteAt = value => Number(value.slice(0, 2)) * 60 + Number(value.slice(3));
   const time = q.quoteTime.slice(11, 16);
-  const events = (signals.events || []).filter(e => minuteAt(time) - minuteAt(e.time) >= 0 && minuteAt(time) - minuteAt(e.time) <= 2);
+  const events = (signals.events || []).filter(e => Number.isFinite(e.price) && e.price > 0
+    && minuteAt(time) - minuteAt(e.time) >= 1 && minuteAt(time) - minuteAt(e.time) <= 2);
   const guide = signals.guide;
   const plan = t.positionPlan;
   const currentQqq = LAST_MAP.QQQ;
@@ -3486,31 +3673,10 @@ function etfCurrentTradeSignal(now = Date.now()) {
 
 function etfTitleStatus() {
   const trade = etfCurrentTradeSignal();
-  if (trade && trade.reduceRisk) return '走弱减仓';
-  if (trade && trade.weakness && ['weak', 'broken'].includes(trade.weakness.kind)) return '偏弱勿追';
+  if (trade && trade.reduceRisk) return '风险减仓';
   if (trade && trade.sell) return '高抛候选';
-  const motions = ['QQQ', 'SSE'].map(symbol => ({ symbol, signal: etfMarketMotion(symbol) })).filter(x => x.signal);
-  const drops = motions.filter(x => x.signal.kind === 'drop');
-  if (drops.length && drops.length !== motions.length) return '指数分歧';
-  if (drops.length) return drops[0].symbol === 'QQQ' ? '外盘急跌' : '上证急跌';
   if (trade && trade.buy) return '低吸候选';
-  if (motions.length) {
-    const { symbol, signal } = motions[0];
-    return `${symbol === 'QQQ' ? '外盘' : '上证'}${signal.kind === 'rebound' ? '反弹' : '急拉'}`;
-  }
-  const trends = ['QQQ', 'SSE'].map(symbol => ({ symbol, signal: etfMarketMotion(symbol, Date.now(), true) })).filter(x => x.signal);
-  if (trends.length) {
-    const downward = trends.filter(x => x.signal.kind === 'fall');
-    if (downward.length && downward.length !== trends.length) return '指数分歧';
-    const { symbol, signal } = trends[0];
-    const direction = { rise: '回升', fall: '回落', rebound: '反弹' }[signal.kind];
-    return `${symbol === 'QQQ' ? '外盘' : '上证'}${direction}`;
-  }
-  const sampling = ['QQQ', 'SSE'].some(symbol => {
-    const entry = ETF_MARKET_MOTION[symbol];
-    return !LAST_STALE && entry && Date.now() - entry.at <= 45000;
-  });
-  return sampling ? '平稳观察' : ETF_LOAD_ERR ? '数据过期' : '观察';
+  return ETF_LOAD_ERR ? '数据过期' : '暂无买卖点';
 }
 
 function etfMarketLinkHtml() {
@@ -3574,8 +3740,8 @@ function etfHeroHtml() {
       <div class="etf-hero-title">
         <span class="etf-hero-name">分时走势</span>
         <div class="etf-market-refs">
-          <span><i>上证</i><b class="${cls(shPct)}">${pct(shPct)}</b>${etfMarketMotionBadgeHtml('SSE')}</span>
-          <span><i>QQQ${qqqSession ? `<small>${qqqSession}</small>` : ''}</i><b class="${cls(qqqPct)}">${pct(qqqPct)}</b>${etfMarketMotionBadgeHtml('QQQ')}</span>
+          <span><i>上证</i><b class="${cls(shPct)}">${pct(shPct)}</b></span>
+          <span><i>QQQ${qqqSession ? `<small>${qqqSession}</small>` : ''}</i><b class="${cls(qqqPct)}">${pct(qqqPct)}</b></span>
         </div>
       </div>
     </div>`;
@@ -4221,8 +4387,8 @@ function etfActionHtml() {
 function etfAlertsHtml() {
   const t = ETF_TRACK || {};
   const active = etfAlertsActive();
-  // info 级提示（溢价档位、小幅涨跌等）只进「提示记录」，不占盘中提示位
-  const list = active ? (t.alerts || []).filter(a => a.level !== 'info') : [];
+  if (!active) return '';
+  const list = (t.alerts || []).filter(etfTradePointActive);
   const shown = ETF_ALERT_EXPAND ? list : list.slice(0, ETF_ALERT_TOP);
   const live = shown.map(a => `
     <div class="etf-alert ${escHtml(a.level || 'info')}">
@@ -4231,40 +4397,19 @@ function etfAlertsHtml() {
     </div>`).join('');
   const more = list.length > ETF_ALERT_TOP
     ? `<div class="etf-more" onclick="etfToggleAlerts()">${ETF_ALERT_EXPAND ? '收起当前提示 ▴' : `展开当前全部 ${list.length} 条提示 ▾`}</div>` : '';
-  const logs = ETF_ALERT_LOG || [];
-  const logShown = ETF_ALERT_LOG_OPEN ? logs : logs.slice(0, Math.min(3, logs.length));
-  const logToggle = logs.length > 3
-    ? `<div class="etf-more" onclick="etfToggleAlertLog()">提示记录 ${logs.length} 条${ETF_ALERT_LOG_OPEN ? ' · 收起 ▴' : ' · 展开全部 ▾'}</div>`
-    : `<div class="etf-more">提示记录 ${logs.length} 条</div>`;
-  const logBlock = logs.length ? `
-    ${logToggle}
-    <div class="etf-alert-log">${logShown.map(e => `
-      <div class="etf-alert-log-item ${escHtml(e.level || 'info')}">
-        <span class="etf-alert-log-time">${escHtml(e.time)}</span>
-        <span><span class="etf-alert-log-title">${escHtml(e.title || '提示')}${Number.isFinite(e.price) && (e.side === 'buy' || e.side === 'sell') ? ` · ${e.price.toFixed(3)}` : ''}</span><span class="etf-alert-log-text">${escHtml(e.text || '')}</span></span>
-      </div>`).join('')}</div>` : '';
-  const empty = (!live && !logs)
-    ? `<div class="etf-empty" style="padding:3px 0">${active ? '当前无提示' : '非交易时段，不新增提示或记录'}</div>` : '';
+  const empty = !live ? '<div class="etf-empty" style="padding:3px 0">暂无可操作买卖点</div>' : '';
   return `
     <div class="etf-board-head">
-      <span class="${active ? 'live' : ''}">${active ? '盘中提示' : '盘中提示记录'}</span>
-      <span class="sub">${active ? '新信号即时提示' : '15:00 后停止通知，仅供回看'}</span>
+      <span class="live">盘中买卖点</span>
+      <span class="sub">仅确认买卖点 · 卖出限已有仓位</span>
     </div>
     ${empty}
-    ${etfActionHtml()}
     ${live ? `<div class="etf-alerts">${live}</div>` : ''}
-    ${more}
-    ${etfIntradaySignalsHtml()}
-    ${logBlock}`;
+    ${more}`;
 }
 
 function etfToggleAlerts() {
   ETF_ALERT_EXPAND = !ETF_ALERT_EXPAND;
-  const el = document.getElementById('etf-alerts');
-  if (el) el.innerHTML = etfAlertsHtml();
-}
-function etfToggleAlertLog() {
-  ETF_ALERT_LOG_OPEN = !ETF_ALERT_LOG_OPEN;
   const el = document.getElementById('etf-alerts');
   if (el) el.innerHTML = etfAlertsHtml();
 }
@@ -4376,16 +4521,13 @@ function etfIntradayHtml() {
   const q = (t && t.quote) || {};
   const tMarket = etfTMarket(), tState = EtfTStrategy.evaluate(ETF_TRADES, tMarket, ETF_T_RULES);
   const guide = t && t.intradaySignals && t.intradaySignals.guide;
-  const bandHistory = t && t.intradaySignals && t.intradaySignals.bands || [];
-  const tHtml = etfTIntradayHtml(tState, tMarket, guide, bandHistory);
-  if (!d || !d.points || d.points.length < 2) return etfHeroHtml() + etfSessionQuoteHtml() + tHtml + `<div class="etf-empty">${escHtml(d && d.note || '分时数据不可用')}</div>` + etfQuoteInlineHtml();
+  const tHtml = etfTIntradayHtml(tState, tMarket, guide);
+  const ma250 = t && t.ind && t.ind.ma250;
+  const hasMa250 = Number.isFinite(ma250) && ma250 > 0;
+  const ma250Note = hasMa250 ? `<div class="etf-panic-note" data-ma250-reference>250日均线 <b>${ma250.toFixed(3)}</b>${q.price > 0 ? ` · ${q.price > ma250 ? '上方' : q.price < ma250 ? '下方' : '均线处'}` : ''} · 基准 ${escHtml(t.ind.ma250Date || '')}（250个已收盘交易日）</div>` : '<div class="etf-panic-note" data-ma250-reference>250日均线：数据不足，暂不提示穿越。</div>';
+  if (!d || !d.points || d.points.length < 2) return etfHeroHtml() + etfSessionQuoteHtml() + tHtml + ma250Note + `<div class="etf-empty">${escHtml(d && d.note || '分时数据不可用')}</div>` + etfQuoteInlineHtml();
   const pts = d.points;
   const prevClose = d.prevClose || q.prevClose || pts[0].price;
-  const guideBands = [
-    { key: 'buy', field: 'lowBand', label: '低吸参考', color: 'var(--up)' },
-    { key: 'sell', field: 'highBand', label: '反弹观察', color: 'var(--down)' },
-  ];
-  const bandsAt = new Map(bandHistory.map(r => [r.time, r]));
   const targetsAt = new Map(pts.map(p => [p.t, etfTReferenceAt(tState, d.date, p.t)]));
   const viewportWidth = etfChartWidth(24), H = 190, PL = 36, PR = 44, PT = 24, PB = 22;
   const allDay = typeof ETF_INTRADAY_VIEW !== 'undefined' && ETF_INTRADAY_VIEW.all && (!ETF_INTRADAY_VIEW.date || ETF_INTRADAY_VIEW.date === d.date);
@@ -4398,7 +4540,6 @@ function etfIntradayHtml() {
   pts.forEach(p => { vals.push(p.price); if (p.avg != null) vals.push(p.avg); });
   vals.push(prevClose);
   for (const ref of targetsAt.values()) { if (ref) vals.push(ref.target); }
-  bandHistory.forEach(r => guideBands.forEach(x => { if (r[x.field]) vals.push(r[x.field].low, r[x.field].high); }));
   let lo = Math.min(...vals), hi = Math.max(...vals);
   if (!(hi > lo)) hi = lo + 0.01;
   const pad = (hi - lo) * 0.16;
@@ -4462,6 +4603,10 @@ function etfIntradayHtml() {
       + `<text x="${PL + 3}" y="${(y - 3).toFixed(1)}" font-size="8.5" fill="${r.c}">${r.label} ${r.v.toFixed(3)}</text>`;
   }
 
+  const ma250Visible = hasMa250 && ma250 >= lo && ma250 <= hi;
+  const ma250Line = ma250Visible ? `<g data-ma250-line><title>250日均线 ${ma250.toFixed(3)} · 基准 ${escHtml(t.ind.ma250Date)}，仅位置参考</title>
+    <line x1="${PL}" y1="${Y(ma250).toFixed(1)}" x2="${W - PR}" y2="${Y(ma250).toFixed(1)}" stroke="var(--text-secondary)" stroke-width="2" stroke-dasharray="8 4"/>
+    <text x="${PL + 3}" y="${Math.max(PT + 9, Y(ma250) - 5).toFixed(1)}" font-size="9" fill="var(--text-primary)">250日均线 ${ma250.toFixed(3)}</text></g>` : '';
   const pricePath = pathOf('price');
   const avgPath = pathOf('avg');
   // 最新价标签：吸附在最后一个点右侧，跟随涨跌着色；Y 防越界
@@ -4472,22 +4617,19 @@ function etfIntradayHtml() {
     <rect x="${(lastX + 4).toFixed(1)}" y="${(lastLblY - 7).toFixed(1)}" width="${PR - 6}" height="14" rx="3" fill="${main}"/>
     <text x="${(lastX + 4 + (PR - 6) / 2).toFixed(1)}" y="${(lastLblY + 3.4).toFixed(1)}" text-anchor="middle" font-size="9.5" font-weight="600" fill="#fff">${lastP.toFixed(3)}</text>`;
 
-  const signalEvents = t.intradaySignals && t.intradaySignals.events || [];
+  const signalEvents = ((t.intradaySignals && t.intradaySignals.events) || [])
+    .filter(e => e.side === 'sell' && e.risk && Number.isFinite(e.price) && e.price > 0);
   const markers = signalEvents.map(e => {
     const x = xTime(e.time), y = Y(e.price);
-    const label = e.side === 'sell' ? `${e.risk ? '风险减' : '高抛'} ${e.price.toFixed(3)}` : e.side === 'buy' ? `低吸 ${e.price.toFixed(3)}` : '观察';
-    const color = e.side === 'buy' ? 'var(--up)' : e.side === 'sell' ? 'var(--down)' : 'var(--text-secondary)';
-    const mark = e.side === 'watch'
-      ? `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="4" fill="var(--text-secondary)" stroke="var(--etf-panel)" stroke-width="2"/>`
-      : `<path d="M${x.toFixed(1)} ${(y + (e.side === 'buy' ? -5 : 5)).toFixed(1)} l-5 ${e.side === 'buy' ? 9 : -9} h10 Z" fill="${color}" stroke="var(--etf-panel)" stroke-width="2"/>`;
-    const labelY = e.side === 'sell' ? Math.min(H - PB - 2, y + 15) : Math.max(PT + 8, y - 9);
-    const labelX = e.side === 'watch' ? x : Math.max(PL + 24, Math.min(W - PR - 24, x));
-    return `<g data-intraday-side="${escHtml(e.side)}"><title>${escHtml(e.time)} ${escHtml(e.title)} ${e.price.toFixed(3)}，候选信号不代表成交</title>${mark}<text x="${labelX.toFixed(1)}" y="${labelY.toFixed(1)}" text-anchor="middle" font-size="9" font-weight="700" fill="var(--text-primary)">${label}</text></g>`;
+    const label = `风险减 ${e.price.toFixed(3)}`;
+    const mark = `<path d="M${x.toFixed(1)} ${(y + 5).toFixed(1)} l-5 -9 h10 Z" fill="var(--down)" stroke="var(--etf-panel)" stroke-width="2"/>`;
+    const labelY = Math.min(H - PB - 2, y + 15);
+    const labelX = Math.max(PL + 24, Math.min(W - PR - 24, x));
+    return `<g data-intraday-side="${escHtml(e.side)}"><title>${escHtml(e.time)} 风险减仓 ${e.price.toFixed(3)}，提醒不代表成交</title>${mark}<text x="${labelX.toFixed(1)}" y="${labelY.toFixed(1)}" text-anchor="middle" font-size="9" font-weight="700" fill="var(--text-primary)">${label}</text></g>`;
   }).join('');
-  const bandRange = band => band ? `${band.low.toFixed(3)}–${band.high.toFixed(3)}` : '—';
   const hoverPoints = pts.map((p, i) => {
-    const reference = bandsAt.get(p.t), target = targetsAt.get(p.t);
-    const text = `${p.t} · 价格 ${p.price.toFixed(3)} · 均价 ${p.avg == null ? '—' : p.avg.toFixed(3)} · 当时低吸挂单 ${bandRange(reference && reference.lowBand)} · 高抛参考 ${bandRange(reference && reference.highBand)}${target ? ` · 费用后接回上限 ${target.target.toFixed(3)}（${target.shares}份）` : ''}`;
+    const target = targetsAt.get(p.t);
+    const text = `${p.t} · 价格 ${p.price.toFixed(3)} · 均价 ${p.avg == null ? '—' : p.avg.toFixed(3)}${hasMa250 ? ` · 250日均线 ${ma250.toFixed(3)}` : ''}${target ? ` · 费用后接回上限 ${target.target.toFixed(3)}（${target.shares}份）` : ''}`;
     return `<circle data-inspect-x="${X(i).toFixed(1)}" data-inspect-text="${escHtml(text)}" cx="${X(i).toFixed(1)}" cy="${Y(p.price).toFixed(1)}" r="12" fill="transparent"><title>${escHtml(text)}</title></circle>`;
   }).join('');
   let targetPath = '', priorTarget = null;
@@ -4503,36 +4645,7 @@ function etfIntradayHtml() {
     <path d="${targetPath.trim()}" fill="none" stroke="var(--text-primary)" stroke-width="2" stroke-dasharray="8 3 2 3"/>
     ${lastTarget ? `<text x="${(lastX - 4).toFixed(1)}" y="${Math.max(PT + 10, Y(lastTarget.target) - 5).toFixed(1)}" text-anchor="end" font-size="10" fill="var(--text-primary)">接回≤${lastTarget.target.toFixed(3)}</text>` : ''}
   </g>` : '';
-  const minuteTable = `<details><summary class="etf-panic-note">查看分钟数据与信号（${pts.length} 点）</summary><div style="max-height:220px;overflow:auto"><table style="width:100%;font-size:10px"><thead><tr><th>时间</th><th>价格</th><th>均价</th><th>低吸挂单价</th><th>高抛参考价</th><th>费用后接回上限</th><th>信号</th></tr></thead><tbody>${pts.map(p => `<tr><td>${escHtml(p.t)}</td><td>${p.price.toFixed(3)}</td><td>${p.avg == null ? '—' : p.avg.toFixed(3)}</td><td>${bandRange(bandsAt.get(p.t) && bandsAt.get(p.t).lowBand)}</td><td>${bandRange(bandsAt.get(p.t) && bandsAt.get(p.t).highBand)}</td><td>${targetsAt.get(p.t) ? targetsAt.get(p.t).target.toFixed(3) + ' / ' + targetsAt.get(p.t).shares + '份' : '—'}</td><td>${signalEvents.filter(e => e.time === p.t).map(e => escHtml(e.title)).join('；') || '—'}</td></tr>`).join('')}</tbody></table></div></details>`;
-  const anchorName = { vwap: '分时均价', open: '开盘价', swingLow: '摆动低点', swingHigh: '摆动高点' };
-  const guideRefLines = [];
-  if (guide && guide.lowBand) guideRefLines.push({ key: 'buy', v: guide.lowBand.low, c: 'var(--up)',
-    label: `低吸挂单 ${guide.lowBand.low.toFixed(3)} · ${anchorName[guide.lowBand.anchor] || guide.lowBand.anchor} · 距现价 ${guide.lowBand.spacePct.toFixed(2)}%`,
-    title: `低吸挂单参考价：现价下方≥0.3%的最高结构位（${anchorName[guide.lowBand.anchor] || guide.lowBand.anchor}）。触价不等于买入，需止跌确认；跌破 ${guide.stopPrice ? guide.stopPrice.toFixed(3) : '止损价'} 止损。` });
-  else if (guide && guide.lowWait) guideRefLines.push({ key: 'buy', v: guide.lowWait.price, c: 'var(--up)',
-    label: `等回落 ${guide.lowWait.price.toFixed(3)} · ${anchorName[guide.lowWait.anchor] || guide.lowWait.anchor}`,
-    title: '回落空间不足0.3%，先等价格回落到该结构位再评估，不追卖也不接飞刀。' });
-  if (guide && guide.highBand) guideRefLines.push({ key: 'sell', v: guide.highBand.low, c: 'var(--down)',
-    label: `高抛参考 ${guide.highBand.low.toFixed(3)} · ${anchorName[guide.highBand.anchor] || guide.highBand.anchor} · 距现价 ${guide.highBand.spacePct.toFixed(2)}%`,
-    title: '高抛减仓参考价：现价上方≥0.2%的最近结构位。反弹到该位置需转弱确认再分批减仓，不因触价自动卖出。' });
-  const bandMarks = guideRefLines.filter(r => isFinite(r.v)).map(r => {
-    const y = Y(r.v);
-    return `<g data-reference-zone="${r.key}"><title>${escHtml(r.title)}</title>
-      <line x1="${PL}" y1="${y.toFixed(1)}" x2="${W - PR}" y2="${y.toFixed(1)}" stroke="${r.c}" stroke-width="1" stroke-dasharray="${r.key === 'buy' ? '2 3' : '6 3'}" opacity="0.75"/>
-      <text x="${PL + 3}" y="${(y - 3).toFixed(1)}" font-size="8.5" font-weight="600" fill="${r.c}">${escHtml(r.label)}</text></g>`;
-  }).join('');
-  const guideHtml = tMarket.live || tMarket.stale ? '' : guide ? `<div class="etf-intraday-guide" data-intraday-guide>
-    <div class="etf-guide-card buy"><b>低吸 ${guide.lowBand ? guide.lowBand.low.toFixed(3) : guide.lowWait ? '等回落 ' + guide.lowWait.price.toFixed(3) : '暂无结构位'}</b><b>${escHtml(guide.buyState)}</b><span>${escHtml(guide.buyNote)}</span></div>
-    <div class="etf-guide-card sell"><b>高抛 ${guide.highBand ? guide.highBand.low.toFixed(3) : guide.highHold ? '上方无阻力' : '均价待确认'}</b><b>${escHtml(guide.sellState)}</b><span>${escHtml(guide.sellNote)}</span></div>
-  </div><div class="etf-panic-note">最新参考价 · 截至 ${escHtml(guide.asOf)}。${escHtml(guide.note)}</div>` : '<div class="etf-panic-note">当前连续分时不足，暂无最新参考价。</div>';
-  const strength = t.intradaySignals && t.intradaySignals.strength;
-  const current = strength && strength.current;
-  const strengthHtml = current ? `<div class="etf-alert ${current.kind === 'broken' ? 'danger' : current.kind === 'weak' ? 'warn' : 'info'}" data-etf-strength>
-    <b>${escHtml(current.label)}${t.intradaySignals.actionable ? '' : tMarket.stale ? '（延迟）' : '（回放）'} · ${escHtml(current.time)}</b>
-    <div>均价偏离 ${current.avgGap == null ? '—' : current.avgGap.toFixed(2) + '%'} · 近4分钟 ${current.move4 == null ? '—' : current.move4.toFixed(2) + '%'}${current.support == null ? '' : ' · 已知支撑 ' + current.support.toFixed(3)}</div>
-    <div>${escHtml(strength.chase || '连续数据不足，不作追买判断')}。偏强不等于允许买入；外盘涨不代表ETF强势。</div>
-    <div class="etf-panic-note">${escHtml(strength.note)}</div>
-  </div>` : '<div class="etf-panic-note">等待连续分时数据，暂不判断ETF强弱。</div>';
+  const minuteTable = `<details><summary class="etf-panic-note">查看分钟数据与风险信号（${pts.length} 点）</summary><div style="max-height:220px;overflow:auto"><table style="width:100%;font-size:10px"><thead><tr><th>时间</th><th>价格</th><th>均价</th><th>250日均线</th><th>费用后接回上限</th><th>风险信号</th></tr></thead><tbody>${pts.map(p => `<tr><td>${escHtml(p.t)}</td><td>${p.price.toFixed(3)}</td><td>${p.avg == null ? '—' : p.avg.toFixed(3)}</td><td>${hasMa250 ? ma250.toFixed(3) : '—'}</td><td>${targetsAt.get(p.t) ? targetsAt.get(p.t).target.toFixed(3) + ' / ' + targetsAt.get(p.t).shares + '份' : '—'}</td><td>${signalEvents.filter(e => e.time === p.t).map(e => '风险减仓 ' + e.price.toFixed(3)).join('；') || '—'}</td></tr>`).join('')}</tbody></table></div></details>`;
   const chgFromPrev = ((lastP / prevClose - 1) * 100);
   return `
     ${etfHeroHtml()}
@@ -4544,15 +4657,15 @@ function etfIntradayHtml() {
       <button type="button" onclick="etfPanIntraday('all')" aria-pressed="${!!allDay}">全天</button>
       <span>${allDay ? '全天总览' : '左右滑动看历史'}</span>
     </div>
-    ${etfSessionQuoteHtml()}${tHtml}${strengthHtml}
+    ${etfSessionQuoteHtml()}${tHtml}${ma250Note}${hasMa250 && !ma250Visible ? '<div class="etf-panic-note">250日均线不在当前纵轴范围，保留分时波动尺度。</div>' : ''}
     <div id="etf-intraday-readout" class="etf-intraday-readout" aria-live="polite">移动／点击图表查看该分钟数据，键盘左右键逐分钟查看。</div>
     <div class="etf-intraday-plot">
     <div id="etf-intraday-scroll" class="etf-intraday-scroll" data-date="${escHtml(d.date || '')}" data-scale="${scale}" data-latest-x="${lastX}" onscroll="etfIntradayScroll(this)" tabindex="0" role="group" aria-label="分时走势，左右方向键查看分钟价格和费用后接回上限" onpointermove="etfInspectIntraday(event)" onclick="etfInspectIntraday(event)" onpointerleave="etfInspectIntraday(event)" onkeydown="etfInspectIntraday(event)">
       <svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" style="height:${H}px">
-        ${bandMarks}${grid}${tgrid}
+        ${grid}${tgrid}
         <rect x="${(PL + 120 * scale).toFixed(1)}" y="${PT}" width="${sessionGap}" height="${H - PB - PT}" fill="var(--etf-panel)"/>
         <text x="${(PL + 120 * scale + sessionGap / 2).toFixed(1)}" y="${PT + 16}" text-anchor="middle" font-size="9" fill="var(--text-muted)" writing-mode="vertical-rl">午休</text>
-        ${prevLine}${refLines}
+        ${prevLine}${refLines}${ma250Line}
         ${avgPath ? `<path d="${avgPath}" fill="none" stroke="var(--etf-avg-line)" stroke-width="1.2" stroke-dasharray="3 2" opacity="0.9"/>` : ''}
         ${pricePath ? `<path d="${pricePath}" fill="none" stroke="${main}" stroke-width="1.2" stroke-linejoin="round" stroke-linecap="round"/>` : ''}
         ${targetMarks}${lastDot}${lastLabel}${hoverPoints}${markers}
@@ -4568,14 +4681,11 @@ function etfIntradayHtml() {
       <span><i style="background:${main}"></i>价格 ${lastP.toFixed(3)}（${chgFromPrev >= 0 ? '+' : ''}${chgFromPrev.toFixed(2)}%）</span>
       <span><i style="background:var(--etf-avg-line)"></i>均价</span>
       <span><i style="background:var(--text-muted)"></i>昨收</span>
-      <span><i style="background:var(--up)"></i>红虚线：低吸挂单参考价</span>
-      <span><i style="background:var(--down)"></i>绿虚线：高抛减仓参考价</span>
-      <span>○ 观察：止跌但不买</span>
-      <span><i style="background:var(--up)"></i>▲ 低吸：小仓候选，不等于做T接回</span>
-      <span><i style="background:var(--down)"></i>▼ 高抛：反弹转弱 · 风险减：非高抛</span>
+      ${hasMa250 ? '<span>─ ─ 250日均线</span>' : ''}
+      ${signalEvents.length ? '<span><i style="background:var(--down)"></i>▼ 风险减仓提醒</span>' : ''}
       ${targetPath ? '<span>─ · ─ 费用后接回上限：触价仍需止跌确认</span>' : ''}
     </div>
-    ${etfMarketLinkHtml()}${guideHtml}${minuteTable}${etfQuoteInlineHtml()}</div>`;
+    ${minuteTable}${etfQuoteInlineHtml()}</div>`;
 }
 
 // ── 仓位阶梯图（买卖信号清单顶部）──
@@ -5082,89 +5192,21 @@ function etfTEndCycle(id) {
   ETF_TRADES = next; etfTUpdate();
 }
 
-function etfTIntradayHtml(state, market, guide, bands) {
+function etfTIntradayHtml(state, market, guide) {
   const time = (market.quote.quoteTime || '').slice(11, 16);
-  const price = Number(market.quote && market.quote.price);
-  // 行情延迟时仍按盘中口径展示，只是不把价格当"现在就能成交"的指令
   const active = !!(market.live || market.stale);
-  const delayLabel = market.stale && market.ageSec != null
-    ? market.ageSec >= 60 ? `${Math.floor(market.ageSec / 60)} 分` : `${market.ageSec} 秒` : '';
   const minute = t => Number(t.slice(0, 2)) * 60 + Number(t.slice(3));
   const events = (market.events || []).filter(e => {
     const age = minute(time) - minute(e.time);
     return active ? age >= 1 && age <= 2 : age >= 0;
   });
-  const buy = [...events].reverse().find(e => e.side === 'buy');
-  const sell = [...events].reverse().find(e => e.side === 'sell' && !e.risk);
   const risk = [...events].reverse().find(e => e.side === 'sell' && e.risk);
-  const range = band => band ? `${band.low.toFixed(3)}–${band.high.toFixed(3)}` : '等待确认';
-  const c = state.active;
-  const target = c && c.sale.date === market.date && !c.exited && !c.fly ? state.buyTarget : null;
-  const buyPrice = target != null ? `≤ ${target.toFixed(3)}` : buy ? buy.price.toFixed(3)
-    : guide && guide.lowBand ? guide.lowBand.low.toFixed(3)
-    : guide && guide.lowWait ? `等回落 ${guide.lowWait.price.toFixed(3)}` : range(guide && guide.lowBand);
-  const buyUpper = target != null ? target : buy ? buy.price : guide && guide.lowBand && guide.lowBand.high;
-  const pairedSale = target != null && c.sale.price > target;
-  const sellLow = sell ? sell.price : guide && guide.highBand && guide.highBand.low;
-  const validSell = pairedSale || Number.isFinite(sellLow) && Number.isFinite(buyUpper) && sellLow > buyUpper;
-  const sellPrice = pairedSale ? c.sale.price.toFixed(3) : validSell ? sell ? sell.price.toFixed(3) : range(guide && guide.highBand)
-    : guide && guide.highHold ? '—' : '暂无有效高抛价';
-  // 挂单价距现价多远 + 相对上一分钟有没有漂移：结构位在均价/开盘价/摆动点之间切换时会跳价，
-  // 不给提示容易被当成"价格看错了"或误读成现价可买。
-  const buyLevel = target != null ? target : buy ? buy.price : guide && guide.lowBand ? guide.lowBand.low : null;
-  const sellLevel = pairedSale ? c.sale.price : sell ? sell.price : validSell && guide && guide.highBand ? guide.highBand.low : null;
-  const shift = (() => {
-    if (!Array.isArray(bands) || !guide || !guide.asOf) return null;
-    const i = bands.findIndex(b => b && b.time === guide.asOf);
-    if (i <= 0) return null;
-    const prev = bands[i - 1], cur = bands[i];
-    const delta = key => prev && cur && prev[key] && cur[key] && Number.isFinite(prev[key].low) && Number.isFinite(cur[key].low)
-      ? +(cur[key].low - prev[key].low).toFixed(3) : null;
-    return { buy: delta('lowBand'), sell: delta('highBand') };
-  })();
-  const gapText = (level, delta) => {
-    if (!active || !Number.isFinite(level) || !Number.isFinite(price) || price <= 0) return '';
-    const pct = (level / price - 1) * 100;
-    const moved = delta != null && Math.abs(delta) >= 0.002 ? `（较前一分 ${delta > 0 ? '+' : ''}${delta.toFixed(3)}）` : '';
-    return ` · 距现价 ${pct > 0 ? '+' : ''}${pct.toFixed(2)}%${moved}`;
-  };
-  const buyBlocked = time >= '14:30' || !['heavy', 'try'].includes(market.tier) || market.abort || state.risk || market.live && risk
-    || c && (c.sale.date !== market.date || c.exited > 0 || c.fly || state.recoverable <= 0);
-  const buyNote = market.stale ? target != null ? '接回上限 · 行情延迟' : '低吸参考 · 行情延迟，仅挂单参考'
-    : !market.live ? buy ? `当日买入信号 · 回看 ${escHtml(buy.time)}` : target != null ? '当日接回上限 · 回看' : '当日低吸参考 · 回看'
-    : buyBlocked ? '风控未通过 · 暂不买入'
-    : c ? state.action === 'buy' ? '止跌确认 · 接回候选' : '接回上限 · 等止跌与价差确认'
-    : buy ? '止跌确认 · 小仓候选' : '低吸参考 · 止跌后再买';
-  const sellNote = pairedSale ? `实际卖出 · ${escHtml(c.sale.time)}`
-    : !validSell && guide && guide.highHold ? (active ? '现价在结构位上方 · 不设高抛价' : '当日无高抛价 · 回看')
-    : !validSell ? '未形成有效价差 · 不做T'
-    : market.stale ? '高抛参考 · 行情延迟，仅挂单参考'
-    : !market.live ? sell ? `当日高抛信号 · 回看 ${escHtml(sell.time)}` : '当日高抛参考 · 回看'
-    : sell ? '转弱确认 · 高抛候选' : '高抛参考 · 转弱后再卖';
   const riskPrice = state.action === 'exit' ? market.quote.price : risk && risk.price;
-  const riskNote = Number.isFinite(riskPrice) ? `<div class="etf-panic-note" data-t-risk-price>${state.action === 'exit' ? '回补仓止损' : '风险减仓'} ${riskPrice.toFixed(3)} · ${escHtml(state.action === 'exit' ? time : risk.time)}${active ? '' : ' · 回看'}（非做T高抛价）</div>` : '';
-  // 深档只当观察位：跌破当日已见低点说明低点失守，此时接才是飞刀，回测里这类成交最差
+  const riskNote = Number.isFinite(riskPrice) ? `<div class="etf-panic-note" data-t-risk-price>${state.action === 'exit' ? '回补仓止损' : '风险减仓'} ${riskPrice.toFixed(3)} · ${escHtml(state.action === 'exit' ? time : risk.time)}${active ? '' : ' · 回看'}${market.stale ? ' · 行情延迟' : ''}</div>` : '';
   const dayLow = guide && guide.dayLow;
-  const stopPrice = guide && Number.isFinite(guide.stopPrice) ? guide.stopPrice : null;
-  const lowBroken = !!(dayLow && Number.isFinite(dayLow.price));
-  // 失守位和 -0.5% 成本止损常常只差一两厘，两句并一句，避免卡片上两个相邻价格各说一套
-  const mergeStop = lowBroken && stopPrice != null
-    && Math.abs(dayLow.price - stopPrice) <= Math.max(0.002, stopPrice * 0.002);
-  const pctOfBuy = x => Number.isFinite(buyLevel) && buyLevel > 0 && Number.isFinite(x) ? (x / buyLevel - 1) * 100 : null;
-  const stopPct = mergeStop ? pctOfBuy(stopPrice) : null;
-  const breakNote = lowBroken
-    ? `<div class="etf-panic-note" data-break-level>跌破 ${dayLow.price.toFixed(3)}（今日低点 ${escHtml(dayLow.time || '')}）即低点失守${stopPct != null ? ` = 本笔止损（约 ${stopPct.toFixed(1)}%）` : ''}：转弱信号优先，不接飞刀；要买等重新站上分时均价再评估。</div>` : '';
-  const referenceNote = target == null ? `<div class="etf-panic-note">参考价为结构位挂单价（分时均价/开盘价/摆动低点，空间≥0.3%）；高抛=上方最近结构位。回测41个交易日：机械做T为负期望，触价不等于成交，须配合止跌/转弱确认${stopPrice != null && !mergeStop ? `；低吸止损 ${stopPrice.toFixed(3)}（-0.5%）` : ''}。</div>` : '';
-  return `<div class="etf-t-intraday" data-etf-t-intraday data-t-action="${state.action || ''}">
-    <div class="etf-alert-top"><b>${market.live ? '盘中买卖参考' : market.stale ? '盘中参考 · 行情延迟' : '当日买卖价 · 回看'}</b><span>${escHtml(active
-      ? `${time}${Number.isFinite(price) && price > 0 ? ` · 现价 ${price.toFixed(3)}` : ''}${delayLabel ? ` · 延迟 ${delayLabel}` : ''}`
-      : `${market.quote.quoteDate || market.date || ''} ${guide && guide.asOf || time}`)}</span></div>
-    <div class="etf-intraday-guide">
-      <div class="etf-guide-card buy"><span>买入价</span><b>${buyPrice}</b><span>${buyNote}${gapText(buyLevel, shift && shift.buy)}</span></div>
-      <div class="etf-guide-card sell"><span>${pairedSale ? '实际卖出价' : '高抛参考价'}</span><b>${sellPrice}</b><span>${sellNote}${gapText(sellLevel, shift && shift.sell)}</span></div>
-    </div>
-    ${riskNote}${breakNote}${referenceNote}
-  </div>`;
+  const breakNote = dayLow && Number.isFinite(dayLow.price)
+    ? `<div class="etf-panic-note" data-break-level>跌破 ${dayLow.price.toFixed(3)}（今日低点 ${escHtml(dayLow.time || '')}）即低点失守：暂停新增仓位，不接飞刀。${active ? '' : ' · 回看'}</div>` : '';
+  return riskNote || breakNote ? `<div class="etf-t-intraday" data-etf-t-intraday>${riskNote}${breakNote}</div>` : '';
 }
 
 function etfTReferenceAt(state, date, time) {
@@ -5347,9 +5389,7 @@ function renderEtfView() {
   ETF_RENDERED_DATE = t && t.session ? t.session.lastTradingDate : null;
   document.getElementById('app').innerHTML = `
     ${tabbarHtml('etf')}
-    <div id="etf-gate-board" style="${etfChaseGateHtml() ? '' : 'display:none'}">
-      <div id="etf-gate">${etfChaseGateHtml()}</div>
-    </div>
+    <div id="bottom-watch-etf">${bottomWatchHtml('etf')}</div>
     <div class="etf-board etf-eye-board">
       <div class="etf-board-sec" id="etf-premarket">${etfPremarketHtml()}</div>
     </div>
@@ -5404,10 +5444,8 @@ function updateEtfLive() {
     if (el && el.innerHTML !== html) el.innerHTML = html;
   };
   // 追涨闸门常驻页签顶端：收盘后转灰复盘，无数据则整块收起
-  const gateHtml = etfChaseGateHtml();
-  set('etf-gate', gateHtml);
-  const gateBoard = document.getElementById('etf-gate-board');
-  if (gateBoard) gateBoard.style.display = gateHtml ? '' : 'none';
+  const bottomHtml = bottomWatchHtml('etf');
+  if (!document.querySelector('#bottom-watch-etf select:focus')) set('bottom-watch-etf', bottomHtml);
   set('etf-advice-wrap', etfAdviceHtml());   // 含仓位建议 / 恐慌抄底（实时价变化）
   set('etf-stale-note', etfStaleNoteHtml());
   set('etf-zones', etfPremiumZonesHtml());
@@ -5716,7 +5754,9 @@ function rerender() {
   if (r.view === 'detail') renderDetail(r.idx, r.mode);
   else if (r.view === '24h') render24h();
   else if (r.view === 'history') renderHistory();
-  else if (r.view === 'macd') renderMacdView();
+  else if (r.view === 'macd') {
+    if (!document.querySelector('#bottom-watch-macd select:focus')) renderMacdView();
+  }
   else if (r.view === 'etf') {
     // 已在视图内则只刷新动态区块（避免 10 秒重绘打断输入）；跨交易日或首次进入才整页渲染
     // 注意：判断依据是 #etf-intraday（整页渲染必有），不要用 hero——历史版本误写成
@@ -5915,6 +5955,7 @@ async function pollLoop() {
   } catch (e) {
     console.error('etf-track poll failed:', e);
   }
+  if (Date.now() - BOTTOM_WATCH_TS > 180000) fetchBottomWatch();
   rerender();
   clearTimeout(timer);
   timer = setTimeout(pollLoop, 10000);
@@ -5939,6 +5980,9 @@ async function bootstrap() {
 // expose globals for inline onclick
 window.go = go;
 window.goBack = goBack;
+window.setBottomWatchMarket = setBottomWatchMarket;
+window.setBottomWatchDate = setBottomWatchDate;
+window.toggleBottomWatch = toggleBottomWatch;
 window.expandAll = expandAll;
 window.bootstrap = bootstrap;
 window.toggleSort = toggleSort;
@@ -5948,7 +5992,6 @@ window.toggleHistorySort = toggleHistorySort;
 window.toggleMacdSection = toggleMacdSection;
 window.etfToggleSignals = etfToggleSignals;
 window.etfToggleAlerts = etfToggleAlerts;
-window.etfToggleAlertLog = etfToggleAlertLog;
 window.etfAddTrade = etfAddTrade;
 window.etfDelTrade = etfDelTrade;
 window.etfFillPrice = etfFillPrice;
