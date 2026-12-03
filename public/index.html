@@ -164,7 +164,7 @@
     .h-price { font-size: 15px; font-weight: 600; color: var(--text-primary); font-variant-numeric: tabular-nums; }
     .h-val   { font-size: 18px; font-weight: 700; letter-spacing: -0.4px; font-variant-numeric: tabular-nums; }
 
-    /* ── VIXY 恐慌指标栏 ── */
+    /* ── VIX 恐慌指标栏（类名沿用 vixy- 前缀，不影响功能） ── */
     .vixy-bar {
       display: flex;
       flex-direction: column;
@@ -239,7 +239,7 @@
       50% { opacity: 0.6; }
     }
 
-    /* ── VIXY 加仓提醒等级 ── */
+    /* ── VIX 加仓提醒等级 ── */
     .vixy-bar.alert-watch {
       background: linear-gradient(180deg, rgba(224,160,48,0.18) 0%, rgba(224,160,48,0.06) 100%);
       border-top: 2px solid rgba(224,160,48,0.5);
@@ -2191,7 +2191,7 @@ function sortedFundIndices(map, fxChg, opts) {
 // ═══════════════════════════════════════════════════
 function allSymbols() {
   // Always include index/forex refs and proxy ETFs for uncovered fund weight.
-  const set = new Set(['IXIC', 'QQQ', 'SPY', 'VIXY', 'USDCNY=X', 'SSE']);
+  const set = new Set(['IXIC', 'QQQ', 'SPY', 'VIX', 'USDCNY=X', 'SSE']);
   FUNDS.forEach(f => (f.holdings || []).forEach(h => {
     if (isUSHolding(h)) set.add(h.s);
   }));
@@ -2674,7 +2674,7 @@ function expandAll() { expanded = true; rerender(); }
 
 // Diff-vs-previous-tick → flash class for an element
 const prevFundPct = new Map();          // fund index → previous pct value
-const prevHeaderVal = { IXIC: null, QQQ: null, SPY: null, VIXY: null, FX: null };
+const prevHeaderVal = { IXIC: null, QQQ: null, SPY: null, VIX: null, FX: null };
 const FLASH_EPS = 0.005;                // ignore noise below ~0.005%
 
 function flashClass(prev, cur) {
@@ -2882,14 +2882,23 @@ function macdSectionHtml() {
 function vixyBarHtml(vixyPrice, vixyChg, vixySignal, qqqChg, fxChg, opts = {}) {
   const showChgLink = !opts.hideChgLink;
   const chgCls = cls(vixyChg);
-  const priceTxt = fmtPrice(vixyPrice);
+  // vixSource=live 时价格是按 VIX 期货当日变动率估算的现货，前缀 ≈ 提示非官方收盘价
+  const vq = opts.vixQuote || {};
+  const approx = vq.vixSource === 'live' ? '≈' : '';
+  const priceTxt = `${approx}${fmtPrice(vixyPrice)}`;
   const chgTxt = fmtPct(vixyChg);
+  const srcNote = vq.vixSource === 'live'
+    ? `盘中估算：以 CBOE ${vq.vixBaseDate || ''} 收盘为基准，按 VIX 期货当日变动推算`
+    : vq.vixSource === 'futures'
+      ? 'CBOE 日线暂不可达，当前显示 VIX 期货价格，仅供参考'
+      : vq.vixBaseDate ? `CBOE 官方收盘 ${vq.vixBaseDate}` : '';
+  const labelAttr = srcNote ? ` title="${srcNote}"` : '';
 
-  // VIXY < 25: 正常状态，仅显示价格信息
-  if (!vixyPrice || vixyPrice < 25) return `
+  // VIX < 20: 正常状态，仅显示价格信息
+  if (!vixyPrice || vixyPrice < 20) return `
     <div class="vixy-bar">
       <div class="vixy-row">
-        <span class="vixy-label">VIXY 恐慌指数</span>
+        <span class="vixy-label"${labelAttr}>VIX 恐慌指数</span>
         <span class="vixy-price ${chgCls}">${priceTxt}</span>
         <span class="vixy-chg ${chgCls}">${chgTxt}</span>
         <span class="vixy-signal ${vixySignal.cls}">${vixySignal.text}</span>
@@ -2897,24 +2906,25 @@ function vixyBarHtml(vixyPrice, vixyChg, vixySignal, qqqChg, fxChg, opts = {}) {
       </div>
     </div>`;
 
-  // VIXY >= 25: 带加仓建议的合并横幅
+  // VIX >= 20: 带加仓建议的合并横幅
+  // 阈值按 VIX 现货重新标定：20 波动抬头 / 25 恐慌 / 30 深度恐慌 / 40 危机 / 50 历史极值
   let alertCls, amount, tip;
   if (vixyPrice >= 50) {
-    alertCls = 'alert-full'; amount = '¥20,000'; tip = 'VIXY ≥ 50，历史级恐慌，满仓买入';
+    alertCls = 'alert-full'; amount = '¥20,000'; tip = 'VIX ≥ 50，历史级恐慌，满仓买入';
   } else if (vixyPrice >= 40) {
-    alertCls = 'alert-full'; amount = '¥10,000'; tip = 'VIXY ≥ 40，历史大底区域，重仓抄底';
-  } else if (vixyPrice >= 35) {
-    alertCls = 'alert-add'; amount = '¥5,000'; tip = 'VIXY ≥ 35，恐慌升级，加大仓位逢低买入';
+    alertCls = 'alert-full'; amount = '¥10,000'; tip = 'VIX ≥ 40，危机级恐慌，重仓抄底';
   } else if (vixyPrice >= 30) {
-    alertCls = 'alert-buy'; amount = '¥2,000'; tip = 'VIXY ≥ 30，市场恐慌，分批建仓';
+    alertCls = 'alert-add'; amount = '¥5,000'; tip = 'VIX ≥ 30，深度恐慌，加大仓位逢低买入';
+  } else if (vixyPrice >= 25) {
+    alertCls = 'alert-buy'; amount = '¥2,000'; tip = 'VIX ≥ 25，市场恐慌，分批建仓';
   } else {
-    alertCls = 'alert-watch'; amount = '¥1,000'; tip = 'VIXY ≥ 25，波动加大，试探性建仓';
+    alertCls = 'alert-watch'; amount = '¥1,000'; tip = 'VIX ≥ 20，波动抬头，试探性建仓';
   }
 
   return `
     <div class="vixy-bar ${alertCls}">
       <div class="vixy-row">
-        <span class="vixy-label">VIXY 恐慌指数</span>
+        <span class="vixy-label"${labelAttr}>VIX 恐慌指数</span>
         <span class="vixy-price">${priceTxt}</span>
         <span class="vixy-chg ${chgCls}">${chgTxt}</span>
         <span class="vixy-signal ${vixySignal.cls}">${vixySignal.text}</span>
@@ -5468,8 +5478,9 @@ function renderList() {
   const qqqChg  = effectiveChange(map['QQQ']);
   const spyChg  = effectiveChange(map['SPY']);
   const fxChg   = map['USDCNY=X']?.regularMarketChangePercent ?? 0;
-  const vixyChg   = effectiveChange(map['VIXY']);
-  const vixyPrice = effectivePrice(map['VIXY']);
+  const vixQ      = map['VIX'];
+  const vixyChg   = effectiveChange(vixQ);
+  const vixyPrice = effectivePrice(vixQ);
 
   // Header tile flash classes (compare vs last tick)
   const fIxic = flashClass(prevHeaderVal.IXIC, ixicChg);
@@ -5513,7 +5524,7 @@ function renderList() {
   prevHeaderVal.IXIC = ixicChg;
   prevHeaderVal.QQQ  = qqqChg;
   prevHeaderVal.SPY  = spyChg;
-  prevHeaderVal.VIXY = vixyChg;
+  prevHeaderVal.VIX = vixyChg;
   prevHeaderVal.FX   = fxChg;
 
   const dotClass = LAST_STALE ? 'dot' : 'dot live';
@@ -5528,9 +5539,9 @@ function renderList() {
     </div>`;
 
   const vixySignal = vixyPrice >= 40 ? { text: '重仓买入', cls: 'signal-heavy' }
-                   : vixyPrice >= 35 ? { text: '加大仓位', cls: 'signal-heavy' }
-                   : vixyPrice >= 30 ? { text: '逐步买入', cls: 'signal-buy' }
-                   : vixyPrice >= 25 ? { text: '关注机会', cls: 'signal-watch' }
+                   : vixyPrice >= 30 ? { text: '加大仓位', cls: 'signal-heavy' }
+                   : vixyPrice >= 25 ? { text: '逐步买入', cls: 'signal-buy' }
+                   : vixyPrice >= 20 ? { text: '关注机会', cls: 'signal-watch' }
                    : vixyChg >= 10   ? { text: '恐慌提升', cls: 'signal-panic' }
                    : { text: '正常', cls: 'signal-normal' };
 
@@ -5554,7 +5565,7 @@ function renderList() {
         <div class="h-val ${cls(fxChg)}">${fmtPct(fxChg)}</div>
       </div>
     </div>
-    ${vixyBarHtml(vixyPrice, vixyChg, vixySignal, effectiveChange(map['QQQ'], { mode: '24h' }), fxChg)}
+    ${vixyBarHtml(vixyPrice, vixyChg, vixySignal, effectiveChange(map['QQQ'], { mode: '24h' }), fxChg, { vixQuote: vixQ })}
     <div class="status-bar">基于季报真实持仓计算&ensp;更新于 ${nowStr()}(<span class="mkt">${mktLabel}</span>), 仅供参考<span class="${dotClass}"></span>
     </div>
     <div class="list-toolbar">
@@ -5570,7 +5581,7 @@ function renderList() {
 //  RENDER — 24h all-session view (includes pre-market during PRE)
 // ═══════════════════════════════════════════════════
 const prevFundPct24h = new Map();
-const prevHeaderVal24h = { IXIC: null, QQQ: null, SPY: null, VIXY: null, FX: null };
+const prevHeaderVal24h = { IXIC: null, QQQ: null, SPY: null, VIX: null, FX: null };
 
 function render24h() {
   const map = LAST_MAP;
@@ -5578,8 +5589,9 @@ function render24h() {
   const mktLabel = marketLabel(map, opts);
   const qqqChg    = effectiveChange(map['QQQ'],  opts);
   const spyChg    = effectiveChange(map['SPY'],  opts);
-  const vixyChg   = effectiveChange(map['VIXY'], opts);
-  const vixyPrice = effectivePrice(map['VIXY']);
+  const vixQ      = map['VIX'];
+  const vixyChg   = effectiveChange(vixQ, opts);
+  const vixyPrice = effectivePrice(vixQ);
   const qqqPrice  = effectivePrice(map['QQQ']);
   const spyPrice  = effectivePrice(map['SPY']);
   const fxChg     = map['USDCNY=X']?.regularMarketChangePercent ?? 0;
@@ -5621,15 +5633,15 @@ function render24h() {
 
   prevHeaderVal24h.QQQ  = qqqChg;
   prevHeaderVal24h.SPY  = spyChg;
-  prevHeaderVal24h.VIXY = vixyChg;
+  prevHeaderVal24h.VIX = vixyChg;
   prevHeaderVal24h.FX   = fxChg;
 
   const dotClass = LAST_STALE ? 'dot' : 'dot live';
 
   const vixySignal24h = vixyPrice >= 40 ? { text: '重仓买入', cls: 'signal-heavy' }
-                      : vixyPrice >= 35 ? { text: '加大仓位', cls: 'signal-heavy' }
-                      : vixyPrice >= 30 ? { text: '逐步买入', cls: 'signal-buy' }
-                      : vixyPrice >= 25 ? { text: '关注机会', cls: 'signal-watch' }
+                      : vixyPrice >= 30 ? { text: '加大仓位', cls: 'signal-heavy' }
+                      : vixyPrice >= 25 ? { text: '逐步买入', cls: 'signal-buy' }
+                      : vixyPrice >= 20 ? { text: '关注机会', cls: 'signal-watch' }
                       : vixyChg >= 10   ? { text: '恐慌提升', cls: 'signal-panic' }
                       : { text: '正常', cls: 'signal-normal' };
 
@@ -5652,7 +5664,7 @@ function render24h() {
         </div>
       </div>
     </div>
-    ${vixyBarHtml(vixyPrice, vixyChg, vixySignal24h, qqqChg, fxChg)}
+    ${vixyBarHtml(vixyPrice, vixyChg, vixySignal24h, qqqChg, fxChg, { vixQuote: vixQ })}
     <div class="status-bar">
       美股盘后/盘前实时估值&ensp;更新于 ${nowStr()}(<span class="mkt">${mktLabel}</span>)<span class="${dotClass}"></span>
     </div>

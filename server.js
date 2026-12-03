@@ -166,6 +166,8 @@ function isKoreanSymbol(s) { return KR_STOCKS.has(s); }
 function isTaiwanSymbol(s) { return TW_STOCKS_SET.has(s) || /\.TW$/i.test(s); }
 // 日股: market=JP，用腾讯行情 qt.gtimg.cn
 function isJapanSymbol(s) { return JP_STOCKS_SET.has(s); }
+// VIX 恐慌指数：CBOE 指数，独立取数通道（不是 ETF，也不是个股）
+function isVixSymbol(s) { return s === 'VIX' || s === '^VIX'; }
 // Yahoo Finance: 新加坡 (.SI) 等其他国际市场
 function isYahooSymbol(s) { return /\.SI$/i.test(s); }
 
@@ -1208,6 +1210,128 @@ async function fetchSinaFutures(symbols = ['NQ', 'ES', 'YM']) {
   return map;
 }
 
+// ─────────────────────────────────────────────────────────────
+//  VIX 恐慌指数（CBOE 现货指数，取代 VIXY ETF）
+//
+//  为什么弃用 VIXY：VIXY 跟踪 VIX 短期期货，且 2021/2023/2024 三次反向拆股，
+//  叠加期货展期衰减，价格刻度与 VIX 早已不可比（VIXY 25 已不代表恐慌，
+//  阈值 25/30/35/40 全部失效）。恐慌判断必须回到 VIX 现货本身。
+//
+//  数据源组合：
+//    A. CBOE 官方日线 CSV —— 权威收盘价，T+1 发布（约北京时间次日 05:30 后）
+//    B. 新浪 hf_VX —— 实时，但名称是「VIX恐慌指数期货」，与现货有基差，不能直接当现货
+//
+//  取数规则：
+//    CSV 已覆盖最近一个已收盘交易日 → 直接用 CSV 收盘 / 前收算涨跌
+//    CSV 尚未覆盖（美股盘中/刚收盘）→ 用期货当日变动率 × CSV 收盘做增量估计
+//    （同一交易日内期货与现货的变动率高度同步，仅基差微变，误差通常 <0.5 点）
+//    CSV 完全不可达 → 退回期货价，页面标注来源
+// ─────────────────────────────────────────────────────────────
+const VIX_CSV_URL = 'https://cdn-api.cboe.com/api/global/us_indices/daily_prices/VIX_History.csv';
+const VIX_CSV_TTL = 30 * 60_000;
+const VIX_QUOTE_TTL = 30_000;
+let _vixCsv = { ts: 0, rows: [] };
+let _vixQuoteCache = { ts: 0, data: null };
+
+function parseVixCsv(text) {
+  const rows = [];
+  for (const line of String(text).trim().split(/\r?\n/).slice(1)) {
+    const f = line.split(',');
+    if (f.length < 5) continue;
+    const m = f[0].trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+    if (!m) continue;
+    const close = Number(f[4]);
+    const ms = Date.UTC(Number(m[3]), Number(m[1]) - 1, Number(m[2]));
+    if (!Number.isFinite(close) || close <= 0 || !Number.isFinite(ms)) continue;
+    const date = `${m[3]}-${m[1].padStart(2, '0')}-${m[2].padStart(2, '0')}`;
+    rows.push({ ms, date, close });
+  }
+  return rows.sort((a, b) => a.ms - b.ms);
+}
+
+async function fetchVixSeries() {
+  if (_vixCsv.rows.length && Date.now() - _vixCsv.ts < VIX_CSV_TTL) return _vixCsv.rows;
+  const text = await httpGet(VIX_CSV_URL, { Referer: 'https://www.cboe.com/' });
+  const rows = parseVixCsv(text);
+  if (!rows.length) throw new Error('VIX CSV 解析为空');
+  _vixCsv = { ts: Date.now(), rows };
+  return rows;
+}
+
+// 最近一个已收盘的美股交易日（ET 16:00 后算当天，否则退到上一工作日）。
+// 只用于判断 CBOE CSV 是否已经覆盖到最新收盘，不处理节假日（CSV 没更新时
+// 增量估计的变动率≈0，最终仍显示 CSV 收盘价，不会出错）。
+function latestClosedUsSessionMs(now = new Date()) {
+  const { localMs, minute } = usMarketClock(now);
+  let ms = Math.floor(localMs / 86400000) * 86400000;
+  if (minute < 960) ms -= 86400000;
+  const day = new Date(ms).getUTCDay();
+  if (day === 0) ms -= 2 * 86400000;
+  else if (day === 6) ms -= 86400000;
+  return ms;
+}
+
+function vixQuote(price, prevClose, extra = {}) {
+  return {
+    symbol: 'VIX',
+    name: 'VIX 恐慌指数',
+    regularMarketPrice: price,
+    regularMarketPreviousClose: prevClose,
+    regularMarketChangePercent: prevClose > 0 ? ((price - prevClose) / prevClose) * 100 : 0,
+    preMarketChangePercent: 0,
+    postMarketChangePercent: 0,
+    marketState: 'REGULAR',
+    ...extra,
+  };
+}
+
+async function fetchVixQuote() {
+  if (_vixQuoteCache.data && Date.now() - _vixQuoteCache.ts < VIX_QUOTE_TTL) return _vixQuoteCache.data;
+
+  let rows = [];
+  try {
+    rows = await fetchVixSeries();
+  } catch (e) {
+    console.error('[vix-csv]', e.message);
+  }
+
+  // 新浪 hf_VX = VIX 期货（字段同外盘期货），仅取当日变动率
+  let fut = null;
+  try {
+    const text = await fetchSina(['hf_VX']);
+    const m = String(text).match(/hq_str_hf_VX="([^"]*)"/);
+    if (m && m[1]) {
+      const f = m[1].split(',');
+      const price = Number(f[0]);
+      const prevSettle = Number(f[7]);
+      if (Number.isFinite(price) && price > 0 && Number.isFinite(prevSettle) && prevSettle > 0) {
+        fut = { price, prevSettle, chgPct: (price / prevSettle - 1) * 100 };
+      }
+    }
+  } catch (e) {
+    console.error('[vix-sina]', e.message);
+  }
+
+  let quote = null;
+  if (rows.length >= 2) {
+    const last = rows[rows.length - 1];
+    const prev = rows[rows.length - 2];
+    const csvStale = latestClosedUsSessionMs() > last.ms;
+    // 变动率 < 0.05% 视为期货端没有新成交（周末/节假日/停市），直接用 CSV 收盘
+    if (csvStale && fut && Math.abs(fut.chgPct) >= 0.05) {
+      const est = last.close * (1 + fut.chgPct / 100);
+      quote = vixQuote(est, last.close, { vixSource: 'live', vixBaseDate: last.date });
+    } else {
+      quote = vixQuote(last.close, prev.close, { vixSource: 'cboe', vixBaseDate: last.date });
+    }
+  } else if (fut) {
+    quote = vixQuote(fut.price, fut.prevSettle, { vixSource: 'futures' });
+  }
+
+  if (quote) _vixQuoteCache = { ts: Date.now(), data: quote };
+  return quote;
+}
+
 function usMarketClock(now = new Date()) {
   const parts = new Intl.DateTimeFormat('en-US', {
     timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit',
@@ -2003,12 +2127,14 @@ app.get('/api/quotes', async (req, res) => {
   }
 
   // Route each symbol: eastmoney(US) → Naver(KR) → TWSE(TW) → Tencent(JP) → Yahoo(SG) → Sina(forex/HK/A股/兜底)
-  const krSymbols   = liveSymbols.filter((s) =>  isKoreanSymbol(s));
-  const twSymbols   = liveSymbols.filter((s) => !isKoreanSymbol(s) && isTaiwanSymbol(s));
-  const jpSymbols   = liveSymbols.filter((s) => !isKoreanSymbol(s) && !isTaiwanSymbol(s) && isJapanSymbol(s));
-  const yhSymbols   = liveSymbols.filter((s) => !isKoreanSymbol(s) && !isTaiwanSymbol(s) && !isJapanSymbol(s) && isYahooSymbol(s));
-  const emSymbols   = liveSymbols.filter((s) => !isKoreanSymbol(s) && !isTaiwanSymbol(s) && !isJapanSymbol(s) && !isYahooSymbol(s) && emSecid(s));
-  const sinaSymbols = liveSymbols.filter((s) => !isKoreanSymbol(s) && !isTaiwanSymbol(s) && !isJapanSymbol(s) && !isYahooSymbol(s) && !emSecid(s));
+  // VIX 是 CBOE 指数，不归属任何股票市场，单独走 CBOE CSV + 新浪期货增量通道
+  const vixSymbols  = liveSymbols.filter((s) => isVixSymbol(s));
+  const krSymbols   = liveSymbols.filter((s) => !isVixSymbol(s) && isKoreanSymbol(s));
+  const twSymbols   = liveSymbols.filter((s) => !isVixSymbol(s) && !isKoreanSymbol(s) && isTaiwanSymbol(s));
+  const jpSymbols   = liveSymbols.filter((s) => !isVixSymbol(s) && !isKoreanSymbol(s) && !isTaiwanSymbol(s) && isJapanSymbol(s));
+  const yhSymbols   = liveSymbols.filter((s) => !isVixSymbol(s) && !isKoreanSymbol(s) && !isTaiwanSymbol(s) && !isJapanSymbol(s) && isYahooSymbol(s));
+  const emSymbols   = liveSymbols.filter((s) => !isVixSymbol(s) && !isKoreanSymbol(s) && !isTaiwanSymbol(s) && !isJapanSymbol(s) && !isYahooSymbol(s) && emSecid(s));
+  const sinaSymbols = liveSymbols.filter((s) => !isVixSymbol(s) && !isKoreanSymbol(s) && !isTaiwanSymbol(s) && !isJapanSymbol(s) && !isYahooSymbol(s) && !emSecid(s));
   const secidToSym  = new Map(emSymbols.map((s) => [emSecid(s), s]));
 
   try {
@@ -2029,7 +2155,7 @@ app.get('/api/quotes', async (req, res) => {
     const sinaReferences = usState === 'OVERNIGHT' ? ['QQQ', 'SPY'] : [];
     const sinaAll = [...new Set([...sinaSymbols, ...emMissing, ...emSymbols.filter((s) => emMap[s]), ...sinaReferences])];
 
-    const [emData, sinaData, krData, twData, jpData, yhData, yhExtData, futuresData, xueqiuData, alpacaData] = await Promise.all([
+    const [emData, sinaData, krData, twData, jpData, yhData, yhExtData, futuresData, xueqiuData, alpacaData, vixData] = await Promise.all([
       emSymbols.map((s) => emMap[s]).filter(Boolean),
       (async () => {
         if (sinaAll.length === 0) return [];
@@ -2118,6 +2244,13 @@ app.get('/api/quotes', async (req, res) => {
       usState === 'OVERNIGHT' && emSymbols.length
         ? fetchAlpacaOvernight(emSymbols).catch(() => new Map())
         : Promise.resolve(new Map()),
+      // VIX 恐慌指数：CBOE 现货收盘 + 新浪期货增量（详见 fetchVixQuote 注释）
+      vixSymbols.length
+        ? fetchVixQuote().catch((e) => {
+            console.error('[vix]', e.message);
+            return null;
+          })
+        : null,
     ]);
 
     // Merge: for symbols that have both eastmoney and sina data,
@@ -2282,6 +2415,7 @@ app.get('/api/quotes', async (req, res) => {
       ...twData.map(attachIntlYday),
       ...jpData.map(attachIntlYday),
       ...yhData,
+      ...(vixData ? [vixData] : []),
     ];
     for (const q of data) rememberClosedQuote(q);
     if (data.length === 0) throw new Error('No quotes returned');
