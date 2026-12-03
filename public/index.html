@@ -266,6 +266,33 @@
       50% { opacity: 0.85; }
     }
 
+    /* ── 抄底/重仓醒目标识（三个 tab 顶部共用） ── */
+    .vix-flag {
+      width: 100%;
+      box-sizing: border-box;
+      text-align: center;
+      padding: 6px 10px;
+      margin-bottom: 6px;
+      border-radius: 6px;
+      font-size: 13px;
+      font-weight: 700;
+      letter-spacing: 0.5px;
+      color: #fff;
+      background: linear-gradient(90deg, #c62d16, #f0522a, #c62d16);
+      box-shadow: 0 2px 8px rgba(210, 50, 20, 0.35);
+      animation: vix-flag-pulse 1.4s ease-in-out infinite;
+    }
+    .vix-flag.strong {
+      font-size: 15px;
+      padding: 8px 10px;
+      background: linear-gradient(90deg, #a80d0d, #ff3b1f, #a80d0d);
+      box-shadow: 0 3px 12px rgba(220, 30, 20, 0.55);
+    }
+    @keyframes vix-flag-pulse {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.75; }
+    }
+
     /* ── 顶部 TabBar ── */
     .tabbar {
       display: flex;
@@ -473,12 +500,13 @@
       text-align: center; padding: 20px 16px 30px; font-size: 13px; color: var(--text-footer);
     }
 
-    /* ── 24h entry card ── */
+    /* ── 视图切换入口（一行精简） ── */
     .entry-row {
       display: flex;
       align-items: center;
-      margin: 18px 14px 6px;
-      padding: 14px 16px;
+      gap: 10px;
+      margin: 12px 14px 6px;
+      padding: 10px 14px;
       background: var(--bg-entry);
       border: 1px solid var(--border-entry);
       border-radius: 10px;
@@ -486,10 +514,9 @@
       transition: background 0.18s ease-out, border-color 0.18s ease-out;
     }
     .entry-row:active { border-color: var(--text-secondary); }
-    .entry-main { flex: 1; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
-    .entry-label { font-size: 16px; color: var(--entry-label); font-weight: 600; letter-spacing: 0.3px; }
-    .entry-sub { font-size: 13px; color: var(--entry-sub); }
-    .entry-row .chevron { color: var(--entry-sub); font-size: 18px; margin-left: 8px; }
+    .entry-label { flex: none; font-size: 14px; color: var(--entry-label); font-weight: 600; letter-spacing: 0.3px; }
+    .entry-sub { flex: 1; min-width: 0; font-size: 12px; color: var(--entry-sub); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .entry-row .chevron { flex: none; color: var(--entry-sub); font-size: 18px; }
 
     .dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--dot-bg); margin-left: 4px; vertical-align: middle; }
     .dot.live { background: #27ae60; animation: pulse 2s ease-in-out infinite; }
@@ -1683,31 +1710,6 @@
     }
     .etf-review-note { font-size: 10.5px; line-height: 1.55; color: var(--text-secondary); }
 
-    .bottom-watch { margin: 10px 12px; padding: 12px; border: 1px solid var(--border-header); border-radius: 10px; background: var(--bg-secondary); }
-    .bottom-watch-toggle { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; padding: 0; border: 0; background: transparent; color: var(--text-primary); text-align: left; cursor: pointer; }
-    .bottom-watch-toggle strong { font-size: 14px; }
-    .bottom-watch-toggle span { flex-shrink: 0; font-size: 11px; color: var(--text-secondary); }
-    .bottom-watch-toggle:focus-visible { outline: 2px solid var(--text-secondary); outline-offset: 4px; }
-    .bottom-watch.collapsed .bottom-watch-body { display: none; }
-    .bottom-watch p { margin: 6px 0; font-size: 11px; line-height: 1.6; color: var(--text-secondary); overflow-wrap: anywhere; }
-    .bottom-watch-controls { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; }
-    .bottom-watch-controls label { font-size: 11px; color: var(--text-secondary); display: flex; align-items: center; gap: 5px; }
-    .bottom-watch select { max-width: 100%; background: var(--btn-bg); color: var(--text-primary); border: 1px solid var(--btn-border); border-radius: 5px; padding: 5px; }
-    .bottom-watch-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-    .bottom-watch-card { min-width: 0; padding: 9px; border: 1px solid var(--border-header); border-radius: 7px; }
-    .bottom-watch-card strong { font-size: 12px; color: var(--text-primary); }
-    .bottom-watch-card span { display: block; margin-top: 5px; font-size: 11px; color: var(--text-primary); }
-    .bottom-watch-card small { display: block; margin-top: 5px; color: var(--text-secondary); font-size: 10px; }
-    .bottom-watch-detail { margin-top: 10px; padding: 10px; background: var(--etf-panel); border: 1px solid var(--border-header); border-radius: 7px; }
-    .bottom-watch-detail h3 { font-size: 13px; color: var(--text-primary); }
-    .bottom-watch-metrics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px 10px; margin: 9px 0; font-size: 11px; font-variant-numeric: tabular-nums; color: var(--text-primary); }
-    .bottom-watch details { margin-top: 9px; font-size: 11px; color: var(--text-secondary); }
-    .bottom-watch summary { cursor: pointer; padding: 5px 0; }
-    .bottom-watch-table-wrap { overflow-x: auto; }
-    .bottom-watch table { width: 100%; border-collapse: collapse; font-size: 10px; }
-    .bottom-watch th, .bottom-watch td { padding: 7px 5px; text-align: left; border-bottom: 1px solid var(--border-header); color: var(--text-primary); }
-    @media (max-width: 420px) { .bottom-watch-card { padding: 7px; } .bottom-watch-card strong { font-size: 11px; } }
-
     /* ── 盘中提示 ── */
     .etf-alerts { display: flex; flex-direction: column; gap: 5px; }
     .etf-alert {
@@ -2490,136 +2492,6 @@ async function fetchIndexMacd() {
   } catch (e) { console.error('[index-macd]', e); }
 }
 
-let BOTTOM_WATCH = null;
-let BOTTOM_WATCH_ERROR = null;
-let BOTTOM_WATCH_LOADING = false;
-let BOTTOM_WATCH_TS = 0;
-let BOTTOM_WATCH_MARKET = 'sh';
-let BOTTOM_WATCH_DATE = '';
-let BOTTOM_WATCH_ETF_DATE = '';
-let BOTTOM_WATCH_HISTORY_OPEN = false;
-const BOTTOM_WATCH_OPEN = (() => {
-  const state = { macd: false, etf: false };
-  try {
-    for (const scope of ['macd', 'etf']) state[scope] = localStorage.getItem(`bottom-watch-${scope}-collapsed`) === '0';
-  } catch {}
-  return state;
-})();
-const BOTTOM_WATCH_SEEN = new Map();
-let BOTTOM_WATCH_LOG = (() => {
-  try {
-    const rows = JSON.parse(localStorage.getItem('bottom-watch-observed') || '[]');
-    return Array.isArray(rows) ? rows.filter(r => r && r.key && r.snapshot && r.observedAt).slice(-100) : [];
-  } catch { return []; }
-})();
-
-function recordBottomWatch(market) {
-  const cur = market.current;
-  if (!cur || BOTTOM_WATCH_LOG.some(r => r.key === market.key && r.snapshot.date === cur.date && r.snapshot.stage === cur.stage)) return;
-  BOTTOM_WATCH_LOG.push({ key: market.key, observedAt: new Date().toISOString(), snapshot: { ...cur } });
-  BOTTOM_WATCH_LOG = BOTTOM_WATCH_LOG.slice(-100);
-  try { localStorage.setItem('bottom-watch-observed', JSON.stringify(BOTTOM_WATCH_LOG)); } catch {}
-}
-
-async function fetchBottomWatch() {
-  if (BOTTOM_WATCH_LOADING) return;
-  BOTTOM_WATCH_LOADING = true;
-  BOTTOM_WATCH_TS = Date.now();
-  try {
-    const r = await fetch('/api/bottom-watch');
-    if (!r.ok) throw new Error(`HTTP ${r.status}`);
-    const data = await r.json();
-    if (!data.success) throw new Error(data.error || '观察数据获取失败');
-    BOTTOM_WATCH = data;
-    BOTTOM_WATCH_ERROR = null;
-    processBottomWatchAlerts(data);
-  } catch (e) {
-    BOTTOM_WATCH_ERROR = e.message;
-  } finally {
-    BOTTOM_WATCH_LOADING = false;
-    updateBottomWatch();
-  }
-}
-
-function processBottomWatchAlerts(data) {
-  for (const market of data.markets || []) {
-    const cur = market.current;
-    if (!cur || market.error || market.stale || data.stale || cur.stale) continue;
-    recordBottomWatch(market);
-    const previous = BOTTOM_WATCH_SEEN.get(market.key);
-    if (previous && cur.date < previous.date) continue;
-    BOTTOM_WATCH_SEEN.set(market.key, { date: cur.date, stage: cur.stage });
-    if (market.key === 'etf' || currentRoute().view === 'etf' || !previous || previous.date >= cur.date || previous.stage === cur.stage || cur.stage === 'neutral') continue;
-    etfToast({ key: `bottom_${market.key}_${cur.date}_${cur.stage}`, marketLabel: market.name,
-      level: cur.stage === 'invalid' ? 'danger' : 'info', title: `${market.name} · ${cur.label}`,
-      text: `${cur.date} 收盘确认：${cur.reason}；次交易时段重新评估，不是即时下单指令。`, time: `${cur.date} 收盘` }, false);
-  }
-}
-
-function setBottomWatchMarket(value) {
-  BOTTOM_WATCH_MARKET = value;
-  BOTTOM_WATCH_DATE = '';
-  updateBottomWatch(true);
-}
-
-function setBottomWatchDate(value, scope = 'macd') {
-  if (scope === 'etf') BOTTOM_WATCH_ETF_DATE = value;
-  else BOTTOM_WATCH_DATE = value;
-  updateBottomWatch(true);
-}
-
-function toggleBottomWatch(scope, button) {
-  const open = !BOTTOM_WATCH_OPEN[scope];
-  BOTTOM_WATCH_OPEN[scope] = open;
-  try { localStorage.setItem(`bottom-watch-${scope}-collapsed`, open ? '0' : '1'); } catch {}
-  button.closest('.bottom-watch').classList.toggle('collapsed', !open);
-  button.setAttribute('aria-expanded', String(open));
-  button.querySelector('span').textContent = open ? '收起 ▴' : '展开 ▾';
-}
-
-function bottomWatchHtml(scope = 'macd') {
-  const data = BOTTOM_WATCH;
-  const open = BOTTOM_WATCH_OPEN[scope];
-  const wrap = body => `<section class="bottom-watch${open ? '' : ' collapsed'}"><button type="button" class="bottom-watch-toggle" aria-expanded="${open}" aria-controls="bottom-watch-body-${scope}" onclick="toggleBottomWatch('${scope}', this)"><strong>底部观察 · 分阶段提示</strong><span>${open ? '收起 ▴' : '展开 ▾'}</span></button><div class="bottom-watch-body" id="bottom-watch-body-${scope}">${body}</div></section>`;
-  const heading = '<p>底部关注 → 试仓确认 → 加仓确认；失败时撤回。仅用已收盘数据，不预告必涨，不给重仓抄底指令。</p>';
-  const etfOnly = scope === 'etf';
-  if (!data) return wrap(`${heading}<p>${BOTTOM_WATCH_ERROR ? `加载失败：${escHtml(BOTTOM_WATCH_ERROR)}` : etfOnly ? '正在加载纳指科技 ETF 技术指标…' : '正在加载 A 股与美股技术指标…'}</p>`);
-  const markets = (data.markets || []).filter(m => etfOnly ? m.key === 'etf' : m.key !== 'etf');
-  if (!markets.length) return wrap(`${heading}<p>${etfOnly ? '暂无纳指科技 ETF 数据。' : '暂无可用市场数据。'}</p>`);
-  const market = markets.find(m => m.key === BOTTOM_WATCH_MARKET) || markets[0];
-  const date = etfOnly ? BOTTOM_WATCH_ETF_DATE : BOTTOM_WATCH_DATE;
-  const history = market.history || [];
-  const selected = date ? history.find(r => r.date === date) : market.current;
-  const cur = selected || market.current;
-  const replay = !!(date && selected);
-  const unavailable = !!(BOTTOM_WATCH_ERROR || data.stale || market.stale || market.error || cur && cur.stale);
-  const num = (v, places = 2) => Number.isFinite(v) ? v.toFixed(places) : '—';
-  const summary = markets.map(m => `<article class="bottom-watch-card"><strong>${escHtml(m.name)}</strong><span>${escHtml(m.current ? m.current.label : '数据不足')}${m.error || m.stale || data.stale || BOTTOM_WATCH_ERROR ? ' · 暂停候选' : m.current && m.current.chase ? ' · 勿追涨' : ''}</span><small>${escHtml(m.current ? m.current.date + ' 收盘' : m.error || '至少需要60根日K')}</small></article>`).join('');
-  const marketOptions = markets.map(m => `<option value="${escHtml(m.key)}" ${m.key === market.key ? 'selected' : ''}>${escHtml(m.name)}</option>`).join('');
-  const dates = [...history].reverse().map(r => `<option value="${escHtml(r.date)}" ${replay && r.date === date ? 'selected' : ''}>${escHtml(r.date)} · ${escHtml(r.label)}</option>`).join('');
-  const budget = cur && cur.candidate && !unavailable ? `技术候选：该标的计划预算累计上限 ${num(cur.capPlanPct, 0)}%（不是总资产比例，不是每次再买这么多；不是下单许可）` : '新增预算 0% · 仅观察，等待确认或追涨风险解除';
-  const detail = cur ? `<div class="bottom-watch-detail"><h3>${escHtml(market.name)} · ${escHtml(cur.label)}${replay ? ' · 历史重算' : ' · 收盘确认'}</h3>
-    <p>${escHtml(cur.date)} · 收盘参考 ${num(cur.close, 3)}；${replay ? '当日数据逐日重算，不代表当时实际推送，不模拟当日成交。' : '次交易时段结合新行情评估，不能按这个收盘价追认成交。'}</p>
-    <p>${escHtml(cur.reason)}</p><p><b>${escHtml(budget)}</b></p>
-    ${Number.isFinite(cur.invalidBelow) ? `<p>失效观察线 ${num(cur.invalidBelow, 3)} · 收盘跌破后暂停加仓，不保证该价能成交。</p>` : ''}
-    <div class="bottom-watch-metrics"><span>RSI14 ${num(cur.rsi14)}</span><span>MACD柱 ${num(cur.macdHist, 3)}</span><span>MA5 ${num(cur.ma5, 3)}</span><span>MA20 ${num(cur.ma20, 3)}</span><span>MA60 ${num(cur.ma60, 3)}</span><span>两交易日涨幅 ${num(cur.twoDayChangePct)}%</span><span>量 / 前5日均量 ${num(cur.volumeRatio)} 倍${market.market === 'US' ? '（半日市与全天不可直接比）' : ''}</span><span>布林下轨 ${num(cur.bollLow, 3)}</span><span>布林上轨 ${num(cur.bollHigh, 3)}</span></div>
-    ${market.premiumReference && !replay ? `<p>ETF参考溢价 ${num(market.premiumReference.pct)}% · ${escHtml(market.premiumReference.time || '')}。${escHtml(market.premiumReference.note)}；核验前不据技术候选直接下单。</p>` : ''}
-    ${unavailable ? `<p>数据延迟或缺失：${escHtml(BOTTOM_WATCH_ERROR || market.error || '暂停所有新增仓位候选；历史状态不可当作当前买点。')}</p>` : ''}
-    <details><summary>本机实际观察记录（非历史补录）</summary>${BOTTOM_WATCH_LOG.filter(r => r.key === market.key && (!replay || r.snapshot.date <= cur.date)).slice(-8).reverse().map(r => `<p>${escHtml(r.observedAt.replace('T', ' ').slice(0, 19))} UTC · ${escHtml(r.snapshot.date)} 收盘 · ${escHtml(r.snapshot.label)} · 参考 ${num(r.snapshot.close, 3)} · ${escHtml(r.snapshot.reason)}</p>`).join('') || '<p>尚无本机实际观察记录。</p>'}<p>仅在本浏览器保存，首次看到旧收盘数据也按实际读取时间登记，不声称提前发出；清除浏览器数据后会丢失。</p></details>
-    <details ${BOTTOM_WATCH_HISTORY_OPEN ? 'open' : ''} ontoggle="BOTTOM_WATCH_HISTORY_OPEN = this.open"><summary>近期阶段变化（历史重算，非推送记录）</summary><div class="bottom-watch-table-wrap"><table><thead><tr><th>日期</th><th>阶段</th><th>当时依据</th></tr></thead><tbody>${(market.events || []).filter(e => !replay || e.date <= cur.date).slice(-12).reverse().map(e => `<tr><td>${escHtml(e.date)}</td><td>${escHtml(e.label)}</td><td>${escHtml(e.reason)}</td></tr>`).join('') || '<tr><td colspan="3">所选区间暂无阶段变化</td></tr>'}</tbody></table></div></details></div>` : `<p>${escHtml(market.error || '有效日K不足60根，暂不生成确认。')}</p>`;
-  return wrap(`${heading}${etfOnly ? '' : `<div class="bottom-watch-grid">${summary}</div>`}<div class="bottom-watch-controls">${etfOnly ? '' : `<label>市场<select onchange="setBottomWatchMarket(this.value)">${marketOptions}</select></label>`}<label>时点<select onchange="setBottomWatchDate(this.value, '${etfOnly ? 'etf' : 'macd'}')"><option value="">最新已收盘</option>${dates}</select></label></div>${detail}<p>规则未经收益回测；多项价格指标并非独立证据。首次打开只展示状态，页面在线观察到新的收盘阶段变化才弹出提示。</p>`);
-}
-
-function updateBottomWatch(force = false) {
-  for (const id of ['bottom-watch-macd', 'bottom-watch-etf']) {
-    const el = document.getElementById(id);
-    if (el && (force || !el.querySelector('select:focus'))) {
-      const html = bottomWatchHtml(id === 'bottom-watch-etf' ? 'etf' : 'macd');
-      if (el.innerHTML !== html) el.innerHTML = html;
-    }
-  }
-}
-
 function toggleMaAlert(bar) {
   const section = bar.closest('.ma-alert-section');
   const collapsed = section.classList.toggle('collapsed');
@@ -2645,6 +2517,8 @@ function currentRoute() {
   if (hash === '#/macd') return { view: 'macd' };
   if (hash === '#/etf') return { view: 'etf' };
   if (hash === '#/24h') return { view: '24h' };
+  // 显式「昨日盘后」常规估值视图：不受 16:00 后自动切 24h 影响
+  if (hash === '#/list') return { view: 'list', forceList: true };
   const m24h = hash.match(/^#\/24h\/fund\/(\d+)/);
   if (m24h) {
     const idx = parseInt(m24h[1], 10);
@@ -2921,8 +2795,15 @@ function vixyBarHtml(vixyPrice, vixyChg, vixySignal, qqqChg, fxChg, opts = {}) {
     alertCls = 'alert-watch'; amount = '¥1,000'; tip = 'VIX ≥ 20，波动抬头，试探性建仓';
   }
 
+  // 抄底/重仓档：每个 tab 顶部都显示醒目条，不被下方内容淹没
+  const flagHtml = vixyPrice >= 50 ? `<div class="vix-flag strong">【满仓买入信号】历史级恐慌</div>`
+                 : vixyPrice >= 40 ? `<div class="vix-flag strong">【重仓抄底信号】危机级恐慌</div>`
+                 : vixyPrice >= 30 ? `<div class="vix-flag">【加大仓位信号】深度恐慌</div>`
+                 : '';
+
   return `
     <div class="vixy-bar ${alertCls}">
+      ${flagHtml}
       <div class="vixy-row">
         <span class="vixy-label"${labelAttr}>VIX 恐慌指数</span>
         <span class="vixy-price">${priceTxt}</span>
@@ -2993,13 +2874,37 @@ function maAlertSectionHtml() {
     </div>`;
 }
 
+// 三个 tab 共用的恐慌指数栏：紧跟 tabbar，位于每个视图最上方
+function vixBarHtml() {
+  const map = LAST_MAP || {};
+  const vq = map['VIX'];
+  const price = effectivePrice(vq);
+  const chg = vq ? effectiveChange(vq) : null;
+  const signal = price >= 40 ? { text: '重仓买入', cls: 'signal-heavy' }
+               : price >= 30 ? { text: '加大仓位', cls: 'signal-heavy' }
+               : price >= 25 ? { text: '逐步买入', cls: 'signal-buy' }
+               : price >= 20 ? { text: '关注机会', cls: 'signal-watch' }
+               : chg >= 10   ? { text: '恐慌提升', cls: 'signal-panic' }
+               : { text: '正常', cls: 'signal-normal' };
+  return vixyBarHtml(price, chg, signal, 0, 0, { vixQuote: vq || {} });
+}
+
+// macd / 纳指科技 tab 走局部刷新不整页重建，这里单独把顶部 VIX 栏同步到最新
+function refreshVixBar() {
+  const slot = document.getElementById('vix-bar-slot');
+  if (!slot) return;
+  const html = vixBarHtml();
+  if (slot.innerHTML !== html) slot.innerHTML = html;
+}
+
 function tabbarHtml(active) {
   return `
     <div class="tabbar">
       <div class="tab-item ${active === 'qdii' ? 'active' : ''}" onclick="go('#/')">QDII估值</div>
       <div class="tab-item ${active === 'macd' ? 'active' : ''}" onclick="go('#/macd')">macd买卖</div>
       <div class="tab-item ${active === 'etf' ? 'active' : ''}" onclick="go('#/etf')">纳指科技</div>
-    </div>`;
+    </div>
+    <div id="vix-bar-slot">${vixBarHtml()}</div>`;
 }
 
 function renderMacdView() {
@@ -3007,7 +2912,6 @@ function renderMacdView() {
     ${tabbarHtml('macd')}
     <div class="status-bar">MACD 买卖信号与均线风险预警&ensp;更新于 ${nowStr()}<span class="${LAST_STALE ? 'dot' : 'dot live'}"></span>
     </div>
-    <div id="bottom-watch-macd">${bottomWatchHtml()}</div>
     ${macdSectionHtml()}
     ${maAlertSectionHtml()}
     <div class="footer">数据来源：新浪财经 · 腾讯财经<br>10秒自动刷新</div>
@@ -3236,7 +3140,7 @@ function processEtfAlerts(alerts) {
   if (!etfAlertsActive()) {
     etfAlertLogToday();
     ETF_ALERT_SEEN = null;
-    document.querySelectorAll('#toast-box .toast:not([data-bottom-watch])').forEach(el => el.remove());
+    document.querySelectorAll('#toast-box .toast').forEach(el => el.remove());
     return;
   }
   alerts = alerts.filter(etfTradePointActive);
@@ -3309,7 +3213,6 @@ function etfToast(a, urgent) {
   const el = document.createElement('div');
   const level = ['good', 'warn', 'danger', 'info'].includes(a.level) ? a.level : 'info';
   el.className = `toast ${level}${urgent ? ' urgent' : ''}`;
-  if (a.marketLabel) el.setAttribute('data-bottom-watch', '');
   if (etfIsTradePoint(a)) el.setAttribute('data-trade-key', a.key);
   const title = (a.title || '提示') + (Number.isFinite(a.price) && (a.side === 'buy' || a.side === 'sell') ? ` · ${a.price.toFixed(3)}` : '');
   el.innerHTML = `<div class="toast-title">${escHtml(title)}</div><div class="toast-text">${escHtml(a.text || '')}</div><div class="toast-time">${escHtml(a.time || nowStr())}</div>`;
@@ -5399,7 +5302,6 @@ function renderEtfView() {
   ETF_RENDERED_DATE = t && t.session ? t.session.lastTradingDate : null;
   document.getElementById('app').innerHTML = `
     ${tabbarHtml('etf')}
-    <div id="bottom-watch-etf">${bottomWatchHtml('etf')}</div>
     <div class="etf-board etf-eye-board">
       <div class="etf-board-sec" id="etf-premarket">${etfPremarketHtml()}</div>
     </div>
@@ -5448,14 +5350,12 @@ function renderEtfView() {
 
 function updateEtfLive() {
   if (currentRoute().view !== 'etf') return;
+  refreshVixBar();
   etfGuardRender();
   const set = (id, html) => {
     const el = document.getElementById(id);
     if (el && el.innerHTML !== html) el.innerHTML = html;
   };
-  // 追涨闸门常驻页签顶端：收盘后转灰复盘，无数据则整块收起
-  const bottomHtml = bottomWatchHtml('etf');
-  if (!document.querySelector('#bottom-watch-etf select:focus')) set('bottom-watch-etf', bottomHtml);
   set('etf-advice-wrap', etfAdviceHtml());   // 含仓位建议 / 恐慌抄底（实时价变化）
   set('etf-stale-note', etfStaleNoteHtml());
   set('etf-zones', etfPremiumZonesHtml());
@@ -5478,9 +5378,6 @@ function renderList() {
   const qqqChg  = effectiveChange(map['QQQ']);
   const spyChg  = effectiveChange(map['SPY']);
   const fxChg   = map['USDCNY=X']?.regularMarketChangePercent ?? 0;
-  const vixQ      = map['VIX'];
-  const vixyChg   = effectiveChange(vixQ);
-  const vixyPrice = effectivePrice(vixQ);
 
   // Header tile flash classes (compare vs last tick)
   const fIxic = flashClass(prevHeaderVal.IXIC, ixicChg);
@@ -5524,26 +5421,17 @@ function renderList() {
   prevHeaderVal.IXIC = ixicChg;
   prevHeaderVal.QQQ  = qqqChg;
   prevHeaderVal.SPY  = spyChg;
-  prevHeaderVal.VIX = vixyChg;
   prevHeaderVal.FX   = fxChg;
 
   const dotClass = LAST_STALE ? 'dot' : 'dot live';
-  // 24h 视图入口（首页已改为 tab 结构，不再自动切 24h，故入口常驻）
+  // 24h 视图入口（一行精简，与 24h 视图底部的「昨日盘后」互为反向切换）
   const entryHtml = `
     <div class="entry-row" onclick="go('#/24h')">
-      <div class="entry-main">
-        <span class="entry-label">美股24小时</span>
-        <span class="entry-sub">美股盘后实时估值 · 含盘前·盘中·盘后</span>
-      </div>
+      <span class="entry-label">美股24小时</span>
+      <span class="entry-sub">盘前 · 盘中 · 盘后</span>
       <span class="chevron">›</span>
     </div>`;
 
-  const vixySignal = vixyPrice >= 40 ? { text: '重仓买入', cls: 'signal-heavy' }
-                   : vixyPrice >= 30 ? { text: '加大仓位', cls: 'signal-heavy' }
-                   : vixyPrice >= 25 ? { text: '逐步买入', cls: 'signal-buy' }
-                   : vixyPrice >= 20 ? { text: '关注机会', cls: 'signal-watch' }
-                   : vixyChg >= 10   ? { text: '恐慌提升', cls: 'signal-panic' }
-                   : { text: '正常', cls: 'signal-normal' };
 
   document.getElementById('app').innerHTML = `
     ${tabbarHtml('qdii')}
@@ -5565,7 +5453,6 @@ function renderList() {
         <div class="h-val ${cls(fxChg)}">${fmtPct(fxChg)}</div>
       </div>
     </div>
-    ${vixyBarHtml(vixyPrice, vixyChg, vixySignal, effectiveChange(map['QQQ'], { mode: '24h' }), fxChg, { vixQuote: vixQ })}
     <div class="status-bar">基于季报真实持仓计算&ensp;更新于 ${nowStr()}(<span class="mkt">${mktLabel}</span>), 仅供参考<span class="${dotClass}"></span>
     </div>
     <div class="list-toolbar">
@@ -5589,9 +5476,6 @@ function render24h() {
   const mktLabel = marketLabel(map, opts);
   const qqqChg    = effectiveChange(map['QQQ'],  opts);
   const spyChg    = effectiveChange(map['SPY'],  opts);
-  const vixQ      = map['VIX'];
-  const vixyChg   = effectiveChange(vixQ, opts);
-  const vixyPrice = effectivePrice(vixQ);
   const qqqPrice  = effectivePrice(map['QQQ']);
   const spyPrice  = effectivePrice(map['SPY']);
   const fxChg     = map['USDCNY=X']?.regularMarketChangePercent ?? 0;
@@ -5633,21 +5517,15 @@ function render24h() {
 
   prevHeaderVal24h.QQQ  = qqqChg;
   prevHeaderVal24h.SPY  = spyChg;
-  prevHeaderVal24h.VIX = vixyChg;
   prevHeaderVal24h.FX   = fxChg;
 
   const dotClass = LAST_STALE ? 'dot' : 'dot live';
 
-  const vixySignal24h = vixyPrice >= 40 ? { text: '重仓买入', cls: 'signal-heavy' }
-                      : vixyPrice >= 30 ? { text: '加大仓位', cls: 'signal-heavy' }
-                      : vixyPrice >= 25 ? { text: '逐步买入', cls: 'signal-buy' }
-                      : vixyPrice >= 20 ? { text: '关注机会', cls: 'signal-watch' }
-                      : vixyChg >= 10   ? { text: '恐慌提升', cls: 'signal-panic' }
-                      : { text: '正常', cls: 'signal-normal' };
 
-  const isHome = !location.hash || location.hash === '#' || location.hash === '#/';
+  // 24h 视图同属 QDII 估值 tab：顶部导航常驻，进入后仍可直接切 macd/纳指科技
+  // （旧逻辑在非首页 hash 时改成「‹ 返回」，导致顶部 tab 丢失）
   document.getElementById('app').innerHTML = `
-    ${!isHome ? `<div class="h24-topbar"><button class="back-btn" onclick="goBack()">‹ 返回</button></div>` : tabbarHtml('qdii')}
+    ${tabbarHtml('qdii')}
     <div class="header header-3col">
       <div class="header-inner">
         <div class="h-item ${fQqq}">
@@ -5664,7 +5542,6 @@ function render24h() {
         </div>
       </div>
     </div>
-    ${vixyBarHtml(vixyPrice, vixyChg, vixySignal24h, qqqChg, fxChg, { vixQuote: vixQ })}
     <div class="status-bar">
       美股盘后/盘前实时估值&ensp;更新于 ${nowStr()}(<span class="mkt">${mktLabel}</span>)<span class="${dotClass}"></span>
     </div>
@@ -5672,6 +5549,11 @@ function render24h() {
       <span class="sort-header active" onclick="toggleSort()">涨跌幅<span class="sort-arrows"><span class="arr ${sortMode === 'asc' ? 'on' : ''}">▲</span><span class="arr ${sortMode === 'desc' ? 'on' : ''}">▼</span></span></span>
     </div>
     <div class="fund-list">${rows}</div>
+    <div class="entry-row" onclick="go('#/list')">
+      <span class="entry-label">昨日盘后</span>
+      <span class="entry-sub">季报持仓估值</span>
+      <span class="chevron">›</span>
+    </div>
     <div class="footer">数据来源：天天基金（持仓）· 新浪财经（行情）<br>10秒自动刷新</div>
   `;
 }
@@ -5766,9 +5648,7 @@ function rerender() {
   if (r.view === 'detail') renderDetail(r.idx, r.mode);
   else if (r.view === '24h') render24h();
   else if (r.view === 'history') renderHistory();
-  else if (r.view === 'macd') {
-    if (!document.querySelector('#bottom-watch-macd select:focus')) renderMacdView();
-  }
+  else if (r.view === 'macd') renderMacdView();
   else if (r.view === 'etf') {
     // 已在视图内则只刷新动态区块（避免 10 秒重绘打断输入）；跨交易日或首次进入才整页渲染
     // 注意：判断依据是 #etf-intraday（整页渲染必有），不要用 hero——历史版本误写成
@@ -5784,8 +5664,9 @@ function rerender() {
       loadEtfTrack().then(() => { if (currentRoute().view === 'etf') rerender(); });
     }
   }
-  else if (r.view === 'list' && usMarketTrading()) render24h();  // QDII tab：北京时间16:00后 → 24h视图
+  else if (r.view === 'list' && !r.forceList && usMarketTrading()) render24h();  // QDII tab：北京时间16:00后 → 24h视图
   else renderList();
+  refreshVixBar();
 }
 
 // ═══════════════════════════════════════════════════
@@ -5967,7 +5848,6 @@ async function pollLoop() {
   } catch (e) {
     console.error('etf-track poll failed:', e);
   }
-  if (Date.now() - BOTTOM_WATCH_TS > 180000) fetchBottomWatch();
   rerender();
   clearTimeout(timer);
   timer = setTimeout(pollLoop, 10000);
