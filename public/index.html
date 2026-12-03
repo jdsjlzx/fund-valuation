@@ -184,8 +184,8 @@
     }
     .vixy-bar.alert-watch::before { background: #e0a030; }
     .vixy-bar.alert-buy::before   { background: #f0522a; }
-    .vixy-bar.alert-add::before   { background: #ff2d2d; }
-    .vixy-bar.alert-full::before  { background: #ff2020; }
+    .vixy-bar.alert-add::before     { background: #ff2d2d; }
+    .vixy-bar.alert-full::before    { background: #ff2020; }
     .vixy-bar .vixy-row {
       display: flex;
       align-items: center;
@@ -247,8 +247,8 @@
       background: rgba(128,136,160,0.12);
     }
     .vixy-signal.signal-watch {
-      color: #5ba8d6;
-      background: rgba(91,168,214,0.15);
+      color: #e0a030;
+      background: rgba(224,160,48,0.15);
     }
     .vixy-signal.signal-panic {
       color: #e6a700;
@@ -2824,27 +2824,30 @@ function vixyBarHtml(vixyPrice, vixyChg, vixySignal, qqqChg, fxChg, opts = {}) {
       </div>
     </div>`;
 
-  // VIX >= 20: 分级提示横幅
-  // 20–25 注意风险 / 25–30 准备加仓 / ≥30 深度恐慌加大仓位 / ≥40 重仓 / ≥50 满仓
+  // VIX >= 20: 分级提示横幅（按历史胜率/赔率重排，逐级放大）
+  // 20–25 注意（小仓试探） / 25–30 准备小额加仓 / 30–35 加仓（分批起点）
+  // 35–40 真正加仓（胜率赔率占优） / ≥40 重仓 / ≥50 满仓
   let alertCls, amount, tip, actionLabel = '建议加仓 QQQ：';
   if (vixyPrice >= 50) {
     alertCls = 'alert-full'; amount = '¥20,000'; tip = 'VIX ≥ 50，历史级恐慌，满仓买入';
   } else if (vixyPrice >= 40) {
     alertCls = 'alert-full'; amount = '¥10,000'; tip = 'VIX ≥ 40，危机级恐慌，重仓抄底';
+  } else if (vixyPrice >= 35) {
+    alertCls = 'alert-add'; amount = '¥8,000'; tip = 'VIX ≥ 35，胜率赔率占优，真正加仓、分批买入';
   } else if (vixyPrice >= 30) {
-    alertCls = 'alert-add'; amount = '¥5,000'; tip = 'VIX ≥ 30，深度恐慌，加大仓位逢低买入';
+    alertCls = 'alert-add'; amount = '¥5,000'; tip = 'VIX ≥ 30，历史分批起点，胜率回升，分批加仓';
   } else if (vixyPrice >= 25) {
-    alertCls = 'alert-buy'; amount = '¥2,000'; actionLabel = '预备资金：'; tip = 'VIX ≥ 25，恐慌升温，准备加仓、分批资金待命';
+    alertCls = 'alert-buy'; amount = '¥2,000'; actionLabel = '预备资金：'; tip = 'VIX 25–30，恐慌升温，准备小额加仓、资金待命';
   } else {
     alertCls = 'alert-watch'; amount = '¥1,000'; actionLabel = '观察资金：'; tip = 'VIX ≥ 20，波动抬头，注意风险，暂不急于加仓';
   }
 
-  // 抄底/重仓档：每个 tab 顶部都显示醒目条，不被下方内容淹没
-  // 25–30 用橙色「准备加仓」条，和 ≥30 的红色「加大仓位」条拉开层级
+  // 25+ 显示醒目闪条：25–30 橙色「小额分批」，30+ 红色「加仓/真正加仓/重仓/满仓」
   const flagHtml = vixyPrice >= 50 ? `<div class="vix-flag strong">【满仓买入信号】历史级恐慌</div>`
                  : vixyPrice >= 40 ? `<div class="vix-flag strong">【重仓抄底信号】危机级恐慌</div>`
-                 : vixyPrice >= 30 ? `<div class="vix-flag">【加大仓位信号】深度恐慌</div>`
-                 : vixyPrice >= 25 ? `<div class="vix-flag warn">【准备加仓信号】恐慌升温</div>`
+                 : vixyPrice >= 35 ? `<div class="vix-flag">【加仓信号】胜率赔率占优</div>`
+                 : vixyPrice >= 30 ? `<div class="vix-flag">【加仓信号】分批买入</div>`
+                 : vixyPrice >= 25 ? `<div class="vix-flag warn">【准备加仓信号】小额分批</div>`
                  : '';
 
   // VIX ≥ 30 时在醒目条下方补一段关键数据，三个 tab 共用同一组件
@@ -2959,7 +2962,8 @@ function vixBarHtml() {
   const price = effectivePrice(vq);
   const chg = vq ? effectiveChange(vq) : null;
   const signal = price >= 40 ? { text: '重仓买入', cls: 'signal-heavy' }
-               : price >= 30 ? { text: '加大仓位', cls: 'signal-heavy' }
+               : price >= 35 ? { text: '真正加仓', cls: 'signal-heavy' }
+               : price >= 30 ? { text: '加仓', cls: 'signal-heavy' }
                : price >= 25 ? { text: '准备加仓', cls: 'signal-buy' }
                : price >= 20 ? { text: '注意', cls: 'signal-watch' }
                : chg >= 10   ? { text: '恐慌提升', cls: 'signal-panic' }
