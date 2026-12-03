@@ -6595,12 +6595,23 @@ app.get('/api/fund-history', async (req, res) => {
             maxDD = calcMaxDrawdown(yearList);
             DRAWDOWN_CACHE.set(code, { data: maxDD, ts: Date.now() });
           }
-          const item = { code, name, d15, d30, d60, maxDD };
+          // 最新一日官方净值：供「昨日盘后」视图展示基金公司已公布净值（而非盘中估值）
+          let latestNav = null;
+          if (list && list.length) {
+            const last = list[list.length - 1];
+            const jz = parseFloat(last.JZZZL);
+            latestNav = {
+              date: last.FSRQ,
+              nav: parseFloat(last.DWJZ),
+              chg: Number.isFinite(jz) ? +jz.toFixed(2) : null,
+            };
+          }
+          const item = { code, name, d15, d30, d60, maxDD, latestNav };
           HISTORY_CACHE.set(code, { data: item, ts: Date.now() });
           return item;
         } catch (e) {
           console.error(`[fund-history] ${code}`, e.message);
-          return { code, name, d15: null, d30: null, d60: null, maxDD: null };
+          return { code, name, d15: null, d30: null, d60: null, maxDD: null, latestNav: null };
         }
       })
     );

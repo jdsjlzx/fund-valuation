@@ -5457,9 +5457,12 @@ function updateEtfLive() {
   set('etf-premium-chart', etfPremiumChartHtml());
 }
 
-function renderList() {
+function renderList(forceList = false) {
   const map = LAST_MAP;
-  const mktLabel = marketLabel(map);
+  // 「昨日盘后」视图：用基金公司已公布的官方净值，而不是盘中估值；badge/状态栏都改口径
+  const useNav = forceList && Object.keys(navMap).length > 0;
+  const navDate = useNav ? (Object.values(navMap)[0]?.date || '') : '';
+  const mktLabel = useNav ? `净值 ${navDate.slice(5)}` : marketLabel(map);
   const ixicChg = effectiveChange(map['IXIC']);
   const qqqChg  = effectiveChange(map['QQQ']);
   const spyChg  = effectiveChange(map['SPY']);
@@ -5473,12 +5476,21 @@ function renderList() {
 
   // Fund rows with per-row flash
   let rows = '';
-  const sorted = sortedFundIndices(map, fxChg, {});
+  const sorted = useNav ? (() => {
+    const items = FUNDS.map((fund, i) => ({ idx: i, chg: navMap[fund.code]?.chg ?? null }));
+    const pinned = items.filter(x => pinnedSet.has(x.idx));
+    const rest = items.filter(x => !pinnedSet.has(x.idx));
+    const sorter = sortMode === 'asc' ? (a,b) => (a.chg ?? -999) - (b.chg ?? -999)
+                 : sortMode === 'desc' ? (a,b) => (b.chg ?? -999) - (a.chg ?? -999) : null;
+    if (sorter) { pinned.sort(sorter); rest.sort(sorter); }
+    return [...pinned, ...rest];
+  })() : sortedFundIndices(map, fxChg, {});
   const lastPinnedIdx = [...sorted].reverse().findIndex(x => pinnedSet.has(x.idx));
   const lastPinnedPos = lastPinnedIdx >= 0 ? ordered.length - 1 - lastPinnedIdx : -1;
   sorted.forEach((item, pos) => {
-    const { idx, chg } = item;
+    const { idx } = item;
     const fund = FUNDS[idx];
+    const chg = useNav ? (navMap[fund.code]?.chg ?? null) : item.chg;
     const flash = flashClass(prevFundPct.get(idx), chg);
     const isPinned = pinnedSet.has(idx);
     const pinCls = isPinned ? 'pin-icon pinned' : 'pin-icon';
@@ -5539,14 +5551,16 @@ function renderList() {
         <div class="h-val ${cls(fxChg)}">${fmtPct(fxChg)}</div>
       </div>
     </div>
-    <div class="status-bar">基于季报真实持仓计算&ensp;更新于 ${nowStr()}(<span class="mkt">${mktLabel}</span>), 仅供参考<span class="${dotClass}"></span>
+    <div class="status-bar">${useNav
+      ? `基金公司已公布官方净值&ensp;<span class="mkt">${mktLabel}</span>, 仅供参考`
+      : `基于季报真实持仓计算&ensp;更新于 ${nowStr()}(<span class="mkt">${mktLabel}</span>), 仅供参考`}<span class="${dotClass}"></span>
     </div>
     <div class="list-toolbar">
       <span class="sort-header active" onclick="toggleSort()">涨跌幅<span class="sort-arrows"><span class="arr ${sortMode === 'asc' ? 'on' : ''}">▲</span><span class="arr ${sortMode === 'desc' ? 'on' : ''}">▼</span></span></span>
     </div>
     <div class="fund-list">${rows}</div>
     ${entryHtml}
-    <div class="footer">数据来源：天天基金（持仓）· 新浪财经（行情）<br>10秒自动刷新</div>
+    <div class="footer">数据来源：${useNav ? '天天基金（官方净值）' : '天天基金（持仓）· 新浪财经（行情）'}<br>${useNav ? '官方净值每日更新，非实时估值' : '10秒自动刷新'}</div>
   `;
 }
 
@@ -5751,7 +5765,7 @@ function rerender() {
     }
   }
   else if (r.view === 'list' && !r.forceList && usMarketTrading()) render24h();  // QDII tab：北京时间16:00后 → 24h视图
-  else renderList();
+  else renderList(!!r.forceList);
   refreshVixBar();
 }
 
@@ -5762,6 +5776,7 @@ let historyData = null;       // 从 /api/fund-history 获取的数据
 let historyPeriod = 15;       // 当前选中周期：15 | 30 | 60
 let historySortMode = 'desc'; // 'desc' | 'asc' | 'default'
 let ddMap = {};               // code → maxDD（近一年最大回撤，负数如 -40.75）
+let navMap = {};              // code → 最新官方净值 { date, nav, chg }，供「昨日盘后」视图使用
 
 async function loadDrawdownData() {
   try {
@@ -5770,9 +5785,13 @@ async function loadDrawdownData() {
     const json = await r.json();
     if (!json.success) return;
     ddMap = {};
+    navMap = {};
     for (const item of (json.data || [])) {
       if (item.maxDD != null) ddMap[item.code] = item.maxDD;
+      if (item.latestNav && Number.isFinite(item.latestNav.chg)) navMap[item.code] = item.latestNav;
     }
+    // 净值数据到达后，若正处于「昨日盘后」视图则重绘一次
+    if (currentRoute().view === 'list') rerender();
   } catch (e) { /* 静默失败，不影响主页面 */ }
 }
 
