@@ -169,10 +169,23 @@
       display: flex;
       flex-direction: column;
       align-items: center;
+      position: relative;
       padding: 8px 12px;
       background: var(--bg-vixy);
       border-bottom: 1px solid var(--border-header);
     }
+    .vixy-bar[class*="alert-"]::before {
+      content: '';
+      position: absolute;
+      left: 0;
+      top: 0;
+      bottom: 0;
+      width: 3px;
+    }
+    .vixy-bar.alert-watch::before { background: #e0a030; }
+    .vixy-bar.alert-buy::before   { background: #f0522a; }
+    .vixy-bar.alert-add::before   { background: #ff2d2d; }
+    .vixy-bar.alert-full::before  { background: #ff2020; }
     .vixy-bar .vixy-row {
       display: flex;
       align-items: center;
@@ -195,7 +208,10 @@
       font-size: 12px;
       font-weight: 600;
       padding: 2px 7px;
-      border-radius: 4px;
+      border-radius: 5px;
+      min-width: 46px;
+      text-align: center;
+      border: 1px solid currentColor;
     }
     .vixy-bar .vixy-action {
       margin-top: 5px;
@@ -213,6 +229,19 @@
       font-weight: 400;
       opacity: 0.8;
     }
+    .vixy-bar .vixy-action .vixy-chg-link {
+      display: inline-block;
+      margin-top: 6px;
+    }
+    .vixy-bar .vix-alert-detail {
+      margin-top: 9px;
+      padding-top: 9px;
+      border-top: 1px solid var(--border-header);
+      font-size: 11px;
+      line-height: 1.7;
+      color: var(--text-secondary);
+    }
+    .vixy-bar .vix-alert-detail b { color: var(--text-primary); font-weight: 600; }
     .vixy-signal.signal-normal {
       color: var(--text-secondary);
       background: rgba(128,136,160,0.12);
@@ -288,6 +317,13 @@
       background: linear-gradient(90deg, #a80d0d, #ff3b1f, #a80d0d);
       box-shadow: 0 3px 12px rgba(220, 30, 20, 0.55);
     }
+    .vix-flag.warn {
+      font-size: 14px;
+      padding: 7px 10px;
+      background: linear-gradient(90deg, #9a5410, #e08a1e, #9a5410);
+      box-shadow: 0 2px 9px rgba(200, 120, 20, 0.4);
+      animation-duration: 1.8s;
+    }
     @keyframes vix-flag-pulse {
       0%, 100% { opacity: 1; }
       50% { opacity: 0.75; }
@@ -305,20 +341,26 @@
     }
     .tab-item {
       flex: 1;
+      min-width: 0;
       text-align: center;
-      padding: 12px 0 10px;
-      font-size: 15px;
+      padding: 11px 0 9px;
+      font-size: 14px;
       font-weight: 600;
-      letter-spacing: 0.5px;
+      letter-spacing: 0;
+      white-space: nowrap;
       color: var(--text-secondary);
       cursor: pointer;
       position: relative;
       user-select: none;
       -webkit-user-select: none;
-      transition: color 0.15s;
+      transition: color 0.15s, background-color 0.15s;
     }
     .tab-item:active { opacity: 0.7; }
-    .tab-item.active { color: var(--text-primary); }
+    .tab-item.active {
+      color: var(--text-primary);
+      background: var(--bg-active);
+      border-radius: 8px 8px 0 0;
+    }
     .tab-item::after {
       content: '';
       position: absolute;
@@ -2761,7 +2803,9 @@ function vixyBarHtml(vixyPrice, vixyChg, vixySignal, qqqChg, fxChg, opts = {}) {
   const approx = vq.vixSource === 'live' ? '≈' : '';
   const priceTxt = `${approx}${fmtPrice(vixyPrice)}`;
   const chgTxt = fmtPct(vixyChg);
-  const srcNote = vq.vixSource === 'live'
+  const srcNote = vq.vixSource === 'sina-spot'
+    ? `新浪实时行情 ${vq.vixLiveDate || ''} ${vq.vixLiveTime || ''}（CBOE 官方收盘 ${vq.vixBaseDate || ''}）`
+    : vq.vixSource === 'live'
     ? `盘中估算：以 CBOE ${vq.vixBaseDate || ''} 收盘为基准，按 VIX 期货当日变动推算`
     : vq.vixSource === 'futures'
       ? 'CBOE 日线暂不可达，当前显示 VIX 期货价格，仅供参考'
@@ -2780,9 +2824,9 @@ function vixyBarHtml(vixyPrice, vixyChg, vixySignal, qqqChg, fxChg, opts = {}) {
       </div>
     </div>`;
 
-  // VIX >= 20: 带加仓建议的合并横幅
-  // 阈值按 VIX 现货重新标定：20 波动抬头 / 25 恐慌 / 30 深度恐慌 / 40 危机 / 50 历史极值
-  let alertCls, amount, tip;
+  // VIX >= 20: 分级提示横幅
+  // 20–25 注意风险 / 25–30 准备加仓 / ≥30 深度恐慌加大仓位 / ≥40 重仓 / ≥50 满仓
+  let alertCls, amount, tip, actionLabel = '建议加仓 QQQ：';
   if (vixyPrice >= 50) {
     alertCls = 'alert-full'; amount = '¥20,000'; tip = 'VIX ≥ 50，历史级恐慌，满仓买入';
   } else if (vixyPrice >= 40) {
@@ -2790,16 +2834,49 @@ function vixyBarHtml(vixyPrice, vixyChg, vixySignal, qqqChg, fxChg, opts = {}) {
   } else if (vixyPrice >= 30) {
     alertCls = 'alert-add'; amount = '¥5,000'; tip = 'VIX ≥ 30，深度恐慌，加大仓位逢低买入';
   } else if (vixyPrice >= 25) {
-    alertCls = 'alert-buy'; amount = '¥2,000'; tip = 'VIX ≥ 25，市场恐慌，分批建仓';
+    alertCls = 'alert-buy'; amount = '¥2,000'; actionLabel = '预备资金：'; tip = 'VIX ≥ 25，恐慌升温，准备加仓、分批资金待命';
   } else {
-    alertCls = 'alert-watch'; amount = '¥1,000'; tip = 'VIX ≥ 20，波动抬头，试探性建仓';
+    alertCls = 'alert-watch'; amount = '¥1,000'; actionLabel = '观察资金：'; tip = 'VIX ≥ 20，波动抬头，注意风险，暂不急于加仓';
   }
 
   // 抄底/重仓档：每个 tab 顶部都显示醒目条，不被下方内容淹没
+  // 25–30 用橙色「准备加仓」条，和 ≥30 的红色「加大仓位」条拉开层级
   const flagHtml = vixyPrice >= 50 ? `<div class="vix-flag strong">【满仓买入信号】历史级恐慌</div>`
                  : vixyPrice >= 40 ? `<div class="vix-flag strong">【重仓抄底信号】危机级恐慌</div>`
                  : vixyPrice >= 30 ? `<div class="vix-flag">【加大仓位信号】深度恐慌</div>`
+                 : vixyPrice >= 25 ? `<div class="vix-flag warn">【准备加仓信号】恐慌升温</div>`
                  : '';
+
+  // VIX ≥ 30 时在醒目条下方补一段关键数据，三个 tab 共用同一组件
+  const detailHtml = vixyPrice >= 30 ? (() => {
+    const qqq = (typeof LAST_MAP !== 'undefined' && LAST_MAP) ? LAST_MAP['QQQ'] : null;
+    const qqqPrice = effectivePrice(qqq);
+    const qqqLine = qqqPrice
+      ? `QQQ：${fmtPrice(qqqPrice)}，${qqqPrice < 608 ? '已跌破 608' : '未跌破 608'}`
+      : 'QQQ：暂无最新价';
+    const hasHigh = Number.isFinite(vq.vixHigh) && vq.vixHigh > 0;
+    const showHigh = hasHigh && (vq.vixSource === 'cboe' || vq.vixSource === 'sina-spot');
+    const highLine = showHigh ? `盘中最高 ${fmtPrice(vq.vixHigh)}　` : '';
+    const standLine = vq.vixSource === 'live'
+      ? '当前为期货推算值，是否收盘站上 30 待官方收盘确认'
+      : vq.vixSource === 'sina-spot'
+        ? '当前为盘中实时行情，是否收盘站上 30 待官方收盘确认'
+        : `是否收盘站上 30：${vixyPrice >= 30 ? '是' : '否'}`;
+    let compLine = '';
+    if (vq.vixSource === 'cboe' || vq.vixSource === 'sina-spot') {
+      const hi = hasHigh ? fmtPrice(vq.vixHigh) : '--';
+      const hiCmp = hasHigh ? (vq.vixHigh >= 40.03 ? '高于' : '低于') : '';
+      compLine = `对比 11-20：${vq.vixSource === 'sina-spot' ? '当前' : '收盘'} ${fmtPrice(vixyPrice)} ${vixyPrice >= 35.89 ? '高于' : '低于'} 35.89，盘中高 ${hi} ${hiCmp} 40.03。`;
+    }
+    return `
+      <div class="vix-alert-detail">
+        <div><b>${vq.vixBaseDate || '最新交易日'}</b>　${highLine}收盘 ${fmtPrice(vixyPrice)}（${fmtPct(vixyChg)}）</div>
+        <div>${standLine}</div>
+        ${compLine ? `<div>${compLine}</div>` : ''}
+        <div>${qqqLine}</div>
+        <div>纪律：分批建仓，不要一次性满仓。</div>
+      </div>`;
+  })() : '';
 
   return `
     <div class="vixy-bar ${alertCls}">
@@ -2809,12 +2886,13 @@ function vixyBarHtml(vixyPrice, vixyChg, vixySignal, qqqChg, fxChg, opts = {}) {
         <span class="vixy-price">${priceTxt}</span>
         <span class="vixy-chg ${chgCls}">${chgTxt}</span>
         <span class="vixy-signal ${vixySignal.cls}">${vixySignal.text}</span>
-        ${showChgLink ? `<span class="vixy-chg-link" onclick="go('#/history')">涨跌幅统计</span>` : ''}
       </div>
       <div class="vixy-action">
-        <span class="alert-amount">建议加仓 QQQ：${amount}</span>
+        <span class="alert-amount">${actionLabel}${amount}</span>
         <span class="alert-tip">${tip}</span>
+        ${showChgLink ? `<span class="vixy-chg-link" onclick="go('#/history')">涨跌幅统计</span>` : ''}
       </div>
+      ${detailHtml}
     </div>`;
 }
 
@@ -2882,8 +2960,8 @@ function vixBarHtml() {
   const chg = vq ? effectiveChange(vq) : null;
   const signal = price >= 40 ? { text: '重仓买入', cls: 'signal-heavy' }
                : price >= 30 ? { text: '加大仓位', cls: 'signal-heavy' }
-               : price >= 25 ? { text: '逐步买入', cls: 'signal-buy' }
-               : price >= 20 ? { text: '关注机会', cls: 'signal-watch' }
+               : price >= 25 ? { text: '准备加仓', cls: 'signal-buy' }
+               : price >= 20 ? { text: '注意', cls: 'signal-watch' }
                : chg >= 10   ? { text: '恐慌提升', cls: 'signal-panic' }
                : { text: '正常', cls: 'signal-normal' };
   return vixyBarHtml(price, chg, signal, 0, 0, { vixQuote: vq || {} });

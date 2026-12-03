@@ -1243,11 +1243,14 @@ function parseVixCsv(text) {
     if (f.length < 5) continue;
     const m = f[0].trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
     if (!m) continue;
+    const open = Number(f[1]);
+    const high = Number(f[2]);
+    const low = Number(f[3]);
     const close = Number(f[4]);
     const ms = Date.UTC(Number(m[3]), Number(m[1]) - 1, Number(m[2]));
     if (!Number.isFinite(close) || close <= 0 || !Number.isFinite(ms)) continue;
     const date = `${m[3]}-${m[1].padStart(2, '0')}-${m[2].padStart(2, '0')}`;
-    rows.push({ ms, date, close });
+    rows.push({ ms, date, open, high, low, close });
   }
   return rows.sort((a, b) => a.ms - b.ms);
 }
@@ -1298,13 +1301,35 @@ async function fetchVixQuote() {
     console.error('[vix-csv]', e.message);
   }
 
-  // 新浪 hf_VX = VIX 期货（字段同外盘期货），仅取当日变动率
+  // 新浪 znb_VIX = VIX 现货实时行情；hf_VX = VIX 期货（仅作兜底）
+  let spot = null;
   let fut = null;
   try {
-    const text = await fetchSina(['hf_VX']);
-    const m = String(text).match(/hq_str_hf_VX="([^"]*)"/);
-    if (m && m[1]) {
-      const f = m[1].split(',');
+    const text = await fetchSina(['znb_VIX', 'hf_VX']);
+    const zm = String(text).match(/hq_str_znb_VIX="([^"]*)"/);
+    if (zm && zm[1]) {
+      const f = zm[1].split(',');
+      const price = Number(f[1]);
+      const chgPct = Number(f[3]);
+      const date = String(f[6] || '').trim();
+      const time = String(f[7] || '').trim();
+      const prevClose = Number(f[9]);
+      const high = Number(f[10]);
+      const low = Number(f[11]);
+      if (Number.isFinite(price) && price > 0 && /^\d{4}-\d{2}-\d{2}$/.test(date)) {
+        spot = {
+          price,
+          chgPct: Number.isFinite(chgPct) ? chgPct : null,
+          date, time,
+          prevClose: Number.isFinite(prevClose) && prevClose > 0 ? prevClose : null,
+          high: Number.isFinite(high) && high > 0 ? high : null,
+          low: Number.isFinite(low) && low > 0 ? low : null,
+        };
+      }
+    }
+    const fm = String(text).match(/hq_str_hf_VX="([^"]*)"/);
+    if (fm && fm[1]) {
+      const f = fm[1].split(',');
       const price = Number(f[0]);
       const prevSettle = Number(f[7]);
       if (Number.isFinite(price) && price > 0 && Number.isFinite(prevSettle) && prevSettle > 0) {
@@ -1315,18 +1340,37 @@ async function fetchVixQuote() {
     console.error('[vix-sina]', e.message);
   }
 
+  const last = rows.length ? rows[rows.length - 1] : null;
+  const prev = rows.length >= 2 ? rows[rows.length - 2] : null;
+  // 现货日期晚于 CBOE CSV 最后一天 → 美股盘中，直接展示实时现货，不再停留在昨收
+  const liveSpot = spot && last && spot.date > last.date;
   let quote = null;
-  if (rows.length >= 2) {
-    const last = rows[rows.length - 1];
-    const prev = rows[rows.length - 2];
+  if (liveSpot) {
+    quote = vixQuote(spot.price, spot.prevClose || last.close, {
+      vixSource: 'sina-spot', vixBaseDate: last.date,
+      vixLiveDate: spot.date, vixLiveTime: spot.time,
+      vixHigh: spot.high, vixLow: spot.low,
+      regularMarketChangePercent: spot.chgPct,
+    });
+  } else if (rows.length >= 2) {
     const csvStale = latestClosedUsSessionMs() > last.ms;
     // 变动率 < 0.05% 视为期货端没有新成交（周末/节假日/停市），直接用 CSV 收盘
     if (csvStale && fut && Math.abs(fut.chgPct) >= 0.05) {
       const est = last.close * (1 + fut.chgPct / 100);
       quote = vixQuote(est, last.close, { vixSource: 'live', vixBaseDate: last.date });
     } else {
-      quote = vixQuote(last.close, prev.close, { vixSource: 'cboe', vixBaseDate: last.date });
+      quote = vixQuote(last.close, prev.close, {
+        vixSource: 'cboe', vixBaseDate: last.date,
+        vixHigh: Number.isFinite(last.high) ? last.high : null,
+        vixLow: Number.isFinite(last.low) ? last.low : null,
+      });
     }
+  } else if (spot) {
+    quote = vixQuote(spot.price, spot.prevClose || fut?.prevSettle || spot.price, {
+      vixSource: 'sina-spot', vixLiveDate: spot.date, vixLiveTime: spot.time,
+      vixHigh: spot.high, vixLow: spot.low,
+      regularMarketChangePercent: spot.chgPct,
+    });
   } else if (fut) {
     quote = vixQuote(fut.price, fut.prevSettle, { vixSource: 'futures' });
   }
