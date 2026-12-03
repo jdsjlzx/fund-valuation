@@ -1319,8 +1319,8 @@
     .etf-hero { margin-bottom: 7px; }
     .etf-hero-title { display: flex; align-items: baseline; justify-content: space-between; gap: 4px 12px; flex-wrap: wrap; }
     .etf-hero-name { font-size: 12px; font-weight: 700; color: var(--text-primary); }
-    .etf-market-refs { display: flex; align-items: baseline; gap: 6px 16px; flex-wrap: wrap; margin-left: auto; font-size: 13px; }
-    .etf-market-refs > span { display: inline-flex; align-items: baseline; flex-wrap: wrap; gap: 2px 0; }
+    .etf-market-refs { display: flex; align-items: baseline; gap: 5px 11px; flex-wrap: wrap; margin-left: auto; font-size: 12px; }
+    .etf-market-refs > span { display: inline-flex; align-items: baseline; flex-wrap: wrap; gap: 2px 0; white-space: nowrap; }
     .etf-motion-tag { display: inline-flex; align-items: baseline; gap: 3px; padding: 1px 4px; margin-left: 4px; border-radius: 4px; font-size: 9px; font-style: normal; color: var(--text-primary); background: var(--etf-panel); border-left: 2px solid var(--text-muted); }
     .etf-motion-tag.drop { border-left-color: var(--down); }
     .etf-motion-tag.surge, .etf-motion-tag.rebound { border-left-color: var(--up); }
@@ -1329,9 +1329,9 @@
     .etf-market-link > summary { cursor: pointer; font-weight: 600; }
     .etf-market-link > summary span { float: right; color: var(--text-muted); font-weight: 400; }
     .etf-market-link > div { margin-top: 5px; line-height: 1.6; color: var(--text-secondary); }
-    .etf-market-refs i { font-style: normal; font-weight: 600; color: var(--text-primary); margin-right: 5px; }
-    .etf-market-refs small { font-size: 10px; font-weight: 400; color: var(--text-secondary); margin-left: 3px; }
-    .etf-market-refs b { font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; }
+    .etf-market-refs i { font-style: normal; font-weight: 600; color: var(--text-primary); margin-right: 3px; }
+    .etf-market-refs small { font-size: 9px; font-weight: 400; color: var(--text-secondary); margin-left: 2px; }
+    .etf-market-refs b { font-size: 13px; font-weight: 700; font-variant-numeric: tabular-nums; }
     .etf-session-quote { margin: 8px 0 9px; }
     .etf-hero-head { display: flex; width: 100%; align-items: baseline; justify-content: space-between; gap: 8px 14px; flex-wrap: wrap; }
     .etf-hero-price { font-size: 23px; font-weight: 700; line-height: 1.2; font-variant-numeric: tabular-nums; }
@@ -2193,7 +2193,7 @@ function sortedFundIndices(map, fxChg, opts) {
 // ═══════════════════════════════════════════════════
 function allSymbols() {
   // Always include index/forex refs and proxy ETFs for uncovered fund weight.
-  const set = new Set(['IXIC', 'QQQ', 'SPY', 'VIX', 'USDCNY=X', 'SSE']);
+  const set = new Set(['IXIC', 'QQQ', 'SPY', 'VIX', 'USDCNY=X', 'SSE', 'KOSPI', 'N225']);
   FUNDS.forEach(f => (f.holdings || []).forEach(h => {
     if (isUSHolding(h)) set.add(h.s);
   }));
@@ -3626,6 +3626,8 @@ function etfMarketLinkHtml() {
 
 function etfHeroHtml() {
   const shPct = LAST_MAP.SSE && LAST_MAP.SSE.regularMarketChangePercent;
+  const kospiPct = LAST_MAP.KOSPI && LAST_MAP.KOSPI.regularMarketChangePercent;
+  const n225Pct = LAST_MAP.N225 && LAST_MAP.N225.regularMarketChangePercent;
   const qqq = LAST_MAP.QQQ;
   const qqqPct = effectiveChange(qqq, { mode: '24h' });
   let qqqSession = qqq && ({ PRE: '盘前', PREPRE: '盘前', POST: '盘后', OVERNIGHT: '夜盘' })[qqq.marketState] || '';
@@ -3654,6 +3656,8 @@ function etfHeroHtml() {
         <span class="etf-hero-name">分时走势</span>
         <div class="etf-market-refs">
           <span><i>上证</i><b class="${cls(shPct)}">${pct(shPct)}</b></span>
+          <span><i>韩国</i><b class="${cls(kospiPct)}">${pct(kospiPct)}</b></span>
+          <span><i>日经</i><b class="${cls(n225Pct)}">${pct(n225Pct)}</b></span>
           <span><i>QQQ${qqqSession ? `<small>${qqqSession}</small>` : ''}</i><b class="${cls(qqqPct)}">${pct(qqqPct)}</b></span>
         </div>
       </div>

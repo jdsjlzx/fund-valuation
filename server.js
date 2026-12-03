@@ -181,6 +181,9 @@ function toSinaId(symbol) {
   // 注：东财也有此指数(251.NDXTMC)，但其 push2 行情主机拒绝当前出口（TLS 握手后 Empty reply），
   // 服务端不可用；新浪 znb_ 实测可达且字段含日期时间。
   if (symbol === 'NDXTMC' || symbol === '^NDXTMC') return 'znb_NDXTMC';
+  // 亚洲指数：韩国 KOSPI 走 znb_ 通道；日经 225 走新浪 int_ 国际指数通道
+  if (symbol === 'KOSPI' || symbol === 'KS11' || symbol === '^KOSPI') return 'znb_KOSPI';
+  if (symbol === 'N225' || symbol === 'NKY' || symbol === '^N225') return 'int_nikkei';
   // A-share: 6-digit numeric
   //   6xxxxx, 688xxx, 689xxx → 沪市
   //   0xxxxx, 1xxxxx, 3xxxxx → 深市 (含ETF 15xxxx)
@@ -1557,6 +1560,30 @@ function parseSinaResponse(text, requestedSymbols) {
         regularMarketPreviousClose: prevRef,
         regularMarketChangePercent: chgPct,
         marketState: 'REGULAR',
+      };
+      continue;
+    }
+
+    if (id.startsWith('int_')) {
+      // 新浪国际指数（int_ 前缀），如 int_nikkei 日经225：
+      //  [0]名称 [1]最新 [2]涨跌额 [3]涨跌幅%
+      const key = id.slice(4).toUpperCase();                 // NIKKEI
+      const symbol = symMap.get(key) || symMap.get('N225') || 'N225';
+      const price = parseFloat(fields[1]);
+      if (isNaN(price) || price <= 0) continue;
+      let chgPct = parseFloat(fields[3]);
+      if (isNaN(chgPct)) {
+        const chg = parseFloat(fields[2]);
+        const prev = parseFloat(fields[2]) ? price - chg : 0;
+        chgPct = prev > 0 ? (chg / prev) * 100 : 0;
+      }
+      map[symbol] = {
+        symbol,
+        regularOnly: true,
+        regularMarketPrice: price,
+        regularMarketChangePercent: chgPct,
+        regularMarketPreviousClose: price - (parseFloat(fields[2]) || 0),
+        marketState: usState,
       };
       continue;
     }
