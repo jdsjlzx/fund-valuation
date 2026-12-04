@@ -519,6 +519,14 @@
       font-size: 14px;
       line-height: 1.6;
     }
+    .detail-nav-note {
+      padding: 7px 14px;
+      font-size: 11px;
+      line-height: 1.5;
+      color: var(--text-secondary);
+      background: var(--bg-vixy, rgba(127,127,127,0.08));
+      border-bottom: 1px solid var(--border);
+    }
 
     /* ── Loading / Error ── */
     .center-msg {
@@ -2561,6 +2569,12 @@ function currentRoute() {
   if (hash === '#/24h') return { view: '24h' };
   // 显式「昨日盘后」常规估值视图：不受 16:00 后自动切 24h 影响
   if (hash === '#/list') return { view: 'list', forceList: true };
+  // 「昨日盘后」基金详情：用官方净值 + 上一交易日收盘持仓口径
+  const mNav = hash.match(/^#\/list\/fund\/(\d+)/);
+  if (mNav) {
+    const idx = parseInt(mNav[1], 10);
+    if (idx >= 0 && idx < FUNDS.length) return { view: 'detail', idx, mode: 'nav' };
+  }
   const m24h = hash.match(/^#\/24h\/fund\/(\d+)/);
   if (m24h) {
     const idx = parseInt(m24h[1], 10);
@@ -5463,10 +5477,13 @@ function renderList(forceList = false) {
   const useNav = forceList && Object.keys(navMap).length > 0;
   const navDate = useNav ? (Object.values(navMap)[0]?.date || '') : '';
   const mktLabel = useNav ? `净值 ${navDate.slice(5)}` : marketLabel(map);
-  const ixicChg = effectiveChange(map['IXIC']);
-  const qqqChg  = effectiveChange(map['QQQ']);
-  const spyChg  = effectiveChange(map['SPY']);
-  const fxChg   = map['USDCNY=X']?.regularMarketChangePercent ?? 0;
+  // 「昨日盘后」顶部指数也切换到已收盘的上一交易日，避免与官方净值口径错位
+  const usePrev = useNav && PREV_SESSION && PREV_SESSION.success;
+  const ps = usePrev ? PREV_SESSION : null;
+  const ixicChg = ps ? (ps.IXIC?.chg ?? null) : effectiveChange(map['IXIC']);
+  const qqqChg  = ps ? (ps.QQQ?.chg  ?? null) : effectiveChange(map['QQQ']);
+  const spyChg  = ps ? (ps.SPY?.chg  ?? null) : effectiveChange(map['SPY']);
+  const fxChg   = ps ? (ps.FX?.chg   ?? null) : (map['USDCNY=X']?.regularMarketChangePercent ?? 0);
 
   // Header tile flash classes (compare vs last tick)
   const fIxic = flashClass(prevHeaderVal.IXIC, ixicChg);
@@ -5497,7 +5514,7 @@ function renderList(forceList = false) {
     const dd = ddMap[fund.code];
     const ddHtml = dd != null ? `<span class="fund-dd">近一年最大回撤：${dd.toFixed(1)}%</span>` : '';
     rows += `
-      <div class="fund-item ${flash}${isPinned ? ' pinned-item' : ''}" onclick="go('#/fund/${idx}')">
+      <div class="fund-item ${flash}${isPinned ? ' pinned-item' : ''}" onclick="go('${useNav ? '#/list/fund/' : '#/fund/'}${idx}')">
         <span class="${pinCls}" onclick="togglePin(${idx}, event)"><svg viewBox="0 0 24 24"><path d="M16 12V4h1V2H7v2h1v8l-2 2v2h5v6h2v-6h5v-2z"/></svg></span>
         <div class="fund-left">
           <div class="fund-name-wrap">
@@ -5552,7 +5569,7 @@ function renderList(forceList = false) {
       </div>
     </div>
     <div class="status-bar">${useNav
-      ? `基金公司已公布官方净值&ensp;<span class="mkt">${mktLabel}</span>, 仅供参考`
+      ? `基金公司已公布官方净值&ensp;<span class="mkt">${mktLabel}</span>${ps ? ` · 指数为 ${String(ps.date || '').slice(5)} 收盘` : ''}, 仅供参考`
       : `基于季报真实持仓计算&ensp;更新于 ${nowStr()}(<span class="mkt">${mktLabel}</span>), 仅供参考`}<span class="${dotClass}"></span>
     </div>
     <div class="list-toolbar">
@@ -5560,7 +5577,7 @@ function renderList(forceList = false) {
     </div>
     <div class="fund-list">${rows}</div>
     ${entryHtml}
-    <div class="footer">数据来源：${useNav ? '天天基金（官方净值）' : '天天基金（持仓）· 新浪财经（行情）'}<br>${useNav ? '官方净值每日更新，非实时估值' : '10秒自动刷新'}</div>
+    <div class="footer">数据来源：${useNav ? '天天基金（官方净值）· 新浪财经（上一交易日收盘）' : '天天基金（持仓）· 新浪财经（行情）'}<br>${useNav ? '净值与指数均为已收盘数据，非实时估值' : '10秒自动刷新'}</div>
   `;
 }
 
@@ -5664,9 +5681,14 @@ function render24h() {
 function renderDetail(idx, mode) {
   const fund = FUNDS[idx];
   const map = LAST_MAP;
+  const isNav = mode === 'nav';
   const fxChg = map['USDCNY=X']?.regularMarketChangePercent ?? 0;
   const opts = mode === '24h' ? { mode: '24h' } : {};
-  const est = calcFund(fund, map, fxChg, opts);
+  // 盘后详情：顶部估值 = 官方净值日涨跌（与列表一致），持仓 = 上一交易日收盘
+  const navInfo = isNav ? navMap[fund.code] : null;
+  const navDate = navInfo?.date || '';
+  const est = isNav ? (navInfo?.chg ?? null) : calcFund(fund, map, fxChg, opts);
+  if (isNav && !prevHoldingsLoadedCodes.has(fund.code + '@' + (navDate || 'latest')) && !prevHoldingsLoading) loadPrevHoldings(fund, navDate || null);
 
   const ordered = [...(fund.holdings || [])];
   const visible = expanded ? ordered : ordered.slice(0, 10);
@@ -5675,7 +5697,9 @@ function renderDetail(idx, mode) {
   const rowsHtml = visible.map(h => {
     const isUs = isUSHolding(h);
     const q = isUs ? map[h.s] : null;
-    const chg = q ? effectiveChange(q, opts) : null;
+    // 盘后口径：持仓涨跌取「上一交易日收盘」，绝不读盘中实时
+    const pv = isNav ? prevHoldingsMap[h.s] : null;
+    const chg = isNav ? (pv?.chg ?? null) : (q ? effectiveChange(q, opts) : null);
     const approx = !!(mode === '24h' && q && q.marketState === 'OVERNIGHT' && q.overnightEstimated);
     // 休市（节假日/周末）：该市场今日无交易，涨幅按 0 计，并标注出来避免误解；24h 视图按美东日期判定
     const closed = !!(q && q.tradingToday === false && (mode !== '24h' || !quoteMatchesUSDate(q)));
@@ -5689,7 +5713,12 @@ function renderDetail(idx, mode) {
     const nightTip = nightAsOf
       ? `夜盘成交价（富途同源口径），数据时间 ${fmtEtHm(nightAsOf)}${q.overnightLagMin > 1 ? `，约 ${q.overnightLagMin} 分钟前` : ''}`
       : '';
-    const chgTip = approx ? '夜盘实时源暂不可用，此值为模型估算' : (nightTip || closedTip || ydayTip);
+    const navTip = isNav && pv
+      ? (pv.source === 'new-session'
+          ? `该市场已进入新交易日（${String(pv.date || '').slice(5)}），上一交易日收盘值未取得，暂不显示以免混入盘中数据`
+          : `${pv.date ? String(pv.date).slice(5) + ' ' : ''}${pv.source === 'sina-daily' ? '美股收盘' : pv.source === 'closed-quote' ? '当地收盘（上一交易日）' : '收盘报价'}涨跌，非盘中实时`)
+      : '';
+    const chgTip = isNav ? (navTip || '上一交易日收盘涨跌，非盘中实时') : (approx ? '夜盘实时源暂不可用，此值为模型估算' : (nightTip || closedTip || ydayTip));
     const tag = marketTag(h.market);
     return `
       <div class="holding-row">
@@ -5725,9 +5754,10 @@ function renderDetail(idx, mode) {
         <div style="font-size:11px;color:var(--detail-code);font-weight:400;margin-top:2px;">${fund.code || ''}</div>
       </div>
       <div class="detail-est">
-        <span class="est-label">${mode === '24h' ? mktLabel24h + ':' : '估值:'}</span><span class="${cls(est)}">${fmtPct(est)}</span>
+        <span class="est-label">${isNav ? `净值 ${navDate.slice(5)}:` : mode === '24h' ? mktLabel24h + ':' : '估值:'}</span><span class="${cls(est)}">${fmtPct(est)}</span>
       </div>
     </div>
+    ${isNav ? `<div class="detail-nav-note">官方净值 ${navDate || '已公布'} · 下列持仓为上一交易日收盘涨跌（非盘中实时）</div>` : ''}
     <div class="table-head">
       <span class="col-name">名称</span>
       <span class="col-pct">占比</span>
@@ -5777,6 +5807,45 @@ let historyPeriod = 15;       // 当前选中周期：15 | 30 | 60
 let historySortMode = 'desc'; // 'desc' | 'asc' | 'default'
 let ddMap = {};               // code → maxDD（近一年最大回撤，负数如 -40.75）
 let navMap = {};              // code → 最新官方净值 { date, nav, chg }，供「昨日盘后」视图使用
+let PREV_SESSION = null;      // 最近一个已收盘美股交易日的指数收盘涨跌，供「昨日盘后」顶部使用
+let prevHoldingsMap = {};     // symbol → { chg, date, source }，盘后详情页持仓「上一交易日收盘」涨跌
+let prevHoldingsLoading = false;
+let prevHoldingsLoadedCodes = new Set(); // 已拉取过上一交易日收盘的基金，避免轮询重复请求
+
+// 「昨日盘后」视图顶部指数必须和官方净值同口径，不能读盘中实时行情。
+// date = 基金公司最新公布的净值日，指数取同一天收盘，避免净值日与指数日错开
+async function loadPrevSession(date) {
+  try {
+    const qs = date ? '?date=' + encodeURIComponent(date) : '';
+    const r = await fetch('/api/prev-session' + qs);
+    if (!r.ok) return;
+    const json = await r.json();
+    if (!json.success) return;
+    PREV_SESSION = json;
+    const r0 = currentRoute();
+    if (r0.view === 'list' || (r0.view === 'detail' && r0.mode === 'nav')) rerender();
+  } catch (e) { /* 静默失败，不影响主页面 */ }
+}
+
+// 盘后详情页：按当前基金持仓拉取「净值日当天收盘」涨跌
+async function loadPrevHoldings(fund, date) {
+  if (!fund || prevHoldingsLoading) return;
+  const syms = [...new Set((fund.holdings || []).map(h => h.s).filter(Boolean))];
+  if (!syms.length) return;
+  prevHoldingsLoading = true;
+  try {
+    const qs = '?symbols=' + encodeURIComponent(syms.join(',')) + (date ? '&date=' + encodeURIComponent(date) : '');
+    const r = await fetch('/api/prev-holdings' + qs);
+    const json = await r.json();
+    if (json.success) {
+      prevHoldingsMap = { ...prevHoldingsMap, ...(json.data || {}) };
+      prevHoldingsLoadedCodes.add(fund.code + '@' + (date || 'latest'));
+    }
+  } catch (e) { /* 静默失败，详情页标注数据缺失 */ }
+  prevHoldingsLoading = false;
+  const cur = currentRoute();
+  if (cur.view === 'detail' && cur.mode === 'nav') rerender();
+}
 
 async function loadDrawdownData() {
   try {
@@ -5790,8 +5859,12 @@ async function loadDrawdownData() {
       if (item.maxDD != null) ddMap[item.code] = item.maxDD;
       if (item.latestNav && Number.isFinite(item.latestNav.chg)) navMap[item.code] = item.latestNav;
     }
-    // 净值数据到达后，若正处于「昨日盘后」视图则重绘一次
-    if (currentRoute().view === 'list') rerender();
+    // 净值数据到达后，按净值日拉取同口径的指数收盘，再重绘「昨日盘后」列表/详情
+    const navDates = Object.values(navMap).map(v => v && v.date).filter(Boolean).sort();
+    const navDate = navDates.length ? navDates[navDates.length - 1] : null;
+    if (navDate) loadPrevSession(navDate); else loadPrevSession();
+    const r0 = currentRoute();
+    if (r0.view === 'list' || (r0.view === 'detail' && r0.mode === 'nav')) rerender();
   } catch (e) { /* 静默失败，不影响主页面 */ }
 }
 
@@ -5967,7 +6040,7 @@ async function bootstrap() {
     fetchAshareMa();   // 非阻塞加载A股MA数据
     fetchIndexMa();    // 非阻塞加载四大指数均线预警
     fetchIndexMacd();  // 非阻塞加载四大指数MACD数据
-    loadDrawdownData(); // 非阻塞加载近一年最大回撤
+    loadDrawdownData(); // 非阻塞加载近一年最大回撤（内部会按净值日拉取同口径指数收盘）
     await pollLoop();
   } catch (e) {
     renderError(e.message);

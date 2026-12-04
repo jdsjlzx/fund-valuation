@@ -6623,6 +6623,165 @@ app.get('/api/fund-history', async (req, res) => {
 });
 
 // ═══════════════════════════════════════════════════════
+//  /api/prev-session — 最近一个已收盘美股交易日的指数收盘涨跌幅
+//  供「昨日盘后」视图使用：该视图与基金公司官方净值同口径，不能掺入盘中实时涨跌
+// ═══════════════════════════════════════════════════════
+const PREV_SESSION_CACHE = { data: null, ts: 0, date: null };
+const PREV_SESSION_TTL = 30 * 60_000;
+
+async function fetchSinaFxDaily(symbol = 'fx_susdcny') {
+  const url = `https://vip.stock.finance.sina.com.cn/forex/api/jsonp.php/var%20_x=/NewForexService.getDayKLine?symbol=${symbol}`;
+  const txt = await httpGet(url, { Referer: 'https://finance.sina.com.cn/' });
+  const m = String(txt).match(/var _x=\("([\s\S]*?)"\s*\)/);
+  if (!m) throw new Error('sina fx daily: no data');
+  return m[1].split('|').filter(Boolean).map(line => {
+    const p = line.split(',');
+    return { d: p[0], c: parseFloat(p[4]) };
+  }).filter(r => r.d && Number.isFinite(r.c));
+}
+
+function prevSessionPick(arr, dateHint) {
+  if (!Array.isArray(arr) || arr.length < 2) return null;
+  let i = arr.length - 1;
+  // 指定锚点日（净值日）时取「不晚于该日」的最后一根，确保和官方净值同一天
+  if (dateHint) {
+    let j = -1;
+    for (let k = 0; k < arr.length; k++) if (arr[k].d <= dateHint) j = k;
+    if (j > 0) i = j;
+  }
+  const last = arr[i], prev = arr[i - 1];
+  if (!last || !prev || !prev.c) return null;
+  const chg = +((last.c / prev.c - 1) * 100).toFixed(2);
+  return { date: last.d, close: last.c, chg: Number.isFinite(chg) ? chg : null };
+}
+
+// ═══════════════════════════════════════════════════════
+//  /api/prev-holdings — 持仓标的「上一交易日收盘」涨跌幅（盘后详情页用）
+//  美股：新浪美股日K 最后两根算收盘涨跌（盘中不会返回今天这根，天然是上一交易日）
+//  日韩/港/A股：本地已收盘，quote 的 regularMarketChangePercent 已是收盘最终值
+//  纯现货/拿不到日K的美股：用 regularMarketPreviousClose 与上一根收盘价对比兜底
+// ═══════════════════════════════════════════════════════
+const PREV_HOLDINGS_CACHE = { date: null, data: {} };
+const PREV_HOLDINGS_TTL = 30 * 60_000;
+let prevHoldingsTs = 0;
+
+app.get('/api/prev-holdings', async (req, res) => {
+  try {
+    const raw = (req.query.symbols || '').trim();
+    if (!raw) return res.json({ success: true, data: {}, date: null });
+    const symbols = [...new Set(raw.split(',').map(s => s.trim()).filter(Boolean))].slice(0, 120);
+    // 锚点日：优先用调用方传入的官方净值日，保证持仓口径与净值同一天
+    const dateParam = /^\d{4}-\d{2}-\d{2}$/.test((req.query.date || '').trim()) ? req.query.date.trim() : null;
+    const cacheKey = dateParam || 'latest';
+    if (PREV_HOLDINGS_CACHE.date === cacheKey && Date.now() - prevHoldingsTs < PREV_HOLDINGS_TTL
+        && symbols.every(s => PREV_HOLDINGS_CACHE.data[s] != null)) {
+      const data = {};
+      for (const s of symbols) data[s] = PREV_HOLDINGS_CACHE.data[s];
+      return res.json({ success: true, data, date: cacheKey, cached: true });
+    }
+
+    // 批量取实时快照（拿 marketState / 收盘涨跌 / 昨收），失败不影响主流程
+    let quotes = {};
+    try {
+      const r = await fetch(`http://127.0.0.1:${process.env.PORT || 3000}/api/quotes?symbols=${encodeURIComponent(symbols.join(','))}`);
+      const j = await r.json();
+      for (const q of (j.data || [])) quotes[q.symbol] = q;
+    } catch (e) { console.error('[prev-holdings quotes]', e.message); }
+
+    const out = {};
+    const usDailySyms = symbols.filter(s => !isKoreanSymbol(s) && !isTaiwanSymbol(s) && !isJapanSymbol(s) && !isYahooSymbol(s));
+    const fetched = await Promise.all(usDailySyms.map(async (s) => {
+      try {
+        const arr = await fetchSinaUsDaily(s, dateParam ? 30 : 3);
+        if (!arr || arr.length < 2) return [s, null];
+        // 指定锚点日：取「不晚于该日」的最后一根，用前一根算当日收盘涨跌
+        let i = arr.length - 1;
+        if (dateParam) {
+          let j = -1;
+          for (let k = 0; k < arr.length; k++) if (arr[k].d <= dateParam) j = k;
+          if (j <= 0) return [s, null];
+          i = j;
+        }
+        const last = arr[i], prev = arr[i - 1];
+        if (!last || !prev || !prev.c) return [s, null];
+        const chg = +((last.c / prev.c - 1) * 100).toFixed(2);
+        return [s, { chg, date: last.d, close: last.c, source: 'sina-daily' }];
+      } catch (e) { return [s, null]; }
+    }));
+    for (const [s, v] of fetched) if (v) out[s] = v;
+
+    // 锚点日（未指定时以本次日K最后日期为准），用于判断其他市场是否已进入更新的交易日
+    let anchorDate = dateParam;
+    if (!anchorDate) for (const [, v] of fetched) if (v?.date && (!anchorDate || v.date > anchorDate)) anchorDate = v.date;
+
+    // 日K取不到的（日韩股等）：只有当地最近收盘日「不晚于锚点日」时才采用，避免混入新交易日盘中值
+    for (const s of symbols) {
+      if (out[s]) continue;
+      const q = quotes[s];
+      if (!q) continue;
+      const sd = q.sessionDate || null;
+      if (anchorDate && sd && sd > anchorDate) {
+        out[s] = { chg: null, date: sd, close: q.regularMarketPrice ?? null, source: 'new-session' };
+        continue;
+      }
+      if (q.regularMarketChangePercent != null) {
+        out[s] = {
+          chg: +Number(q.regularMarketChangePercent).toFixed(2),
+          date: sd,
+          close: q.regularMarketPrice ?? null,
+          source: 'closed-quote',
+        };
+      }
+    }
+
+    PREV_HOLDINGS_CACHE.date = cacheKey;
+    PREV_HOLDINGS_CACHE.data = { ...out };
+    prevHoldingsTs = Date.now();
+    res.json({ success: true, data: out, date: anchorDate || cacheKey });
+  } catch (err) {
+    console.error('[prev-holdings]', err.message);
+    res.json({ success: false, error: err.message, data: {} });
+  }
+});
+
+app.get('/api/prev-session', async (req, res) => {
+  try {
+    // 锚点日：传入官方净值日时，指数也取该日收盘，和基金净值同口径
+    const dateParam = /^\d{4}-\d{2}-\d{2}$/.test((req.query.date || '').trim()) ? req.query.date.trim() : null;
+    const cacheKey = dateParam || 'latest';
+    if (PREV_SESSION_CACHE.data && PREV_SESSION_CACHE.date === cacheKey
+        && Date.now() - PREV_SESSION_CACHE.ts < PREV_SESSION_TTL) {
+      return res.json(PREV_SESSION_CACHE.data);
+    }
+    const lim = dateParam ? 30 : 3;
+    const [ixic, qqq, spy, fx] = await Promise.all([
+      fetchSinaUsDaily('.IXIC', lim).catch(() => null),
+      fetchSinaUsDaily('QQQ', lim).catch(() => null),
+      fetchSinaUsDaily('SPY', lim).catch(() => null),
+      fetchSinaFxDaily().catch(() => null),
+    ]);
+    const date = dateParam
+      || (qqq && qqq.length && qqq[qqq.length - 1].d)
+      || (ixic && ixic.length && ixic[ixic.length - 1].d) || null;
+    const data = {
+      success: true,
+      date,
+      IXIC: prevSessionPick(ixic, date),
+      QQQ: prevSessionPick(qqq, date),
+      SPY: prevSessionPick(spy, date),
+      FX: prevSessionPick(fx, date),
+    };
+    PREV_SESSION_CACHE.data = data;
+    PREV_SESSION_CACHE.date = cacheKey;
+    PREV_SESSION_CACHE.ts = Date.now();
+    res.json(data);
+  } catch (err) {
+    console.error('[prev-session]', err.message);
+    res.json({ success: false, error: err.message });
+  }
+});
+
+// ═══════════════════════════════════════════════════════
 //  Keep-alive: self-ping every 30 minutes to reduce bandwidth
 //  Note: Render free tier sleeps after 15min idle, so this
 //  won't prevent cold start, but minimizes self-ping traffic.
