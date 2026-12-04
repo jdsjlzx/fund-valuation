@@ -2894,14 +2894,14 @@ function vixyBarHtml(vixyPrice, vixyChg, vixySignal, qqqChg, fxChg, opts = {}) {
   const approx = vqSrc === 'live' ? '≈' : '';
   const priceTxt = `${approx}${fmtPrice(vixyPrice)}`;
   const chgTxt = fmtPct(vixyChg);
-  // 非交易时段用期货推算时，价格后面挂一个极小的来源标记，避免误读成现货
+  // 非交易时段用期货时，价格后面挂一个极小的来源标记，避免误读成现货
   const srcTag = vqSrc === 'futures-est'
-    ? `<span class="vixy-src" title="VIX 现货已收盘，按 VIX 期货变动率折算">期货</span>`
+    ? `<span class="vixy-src" title="非交易时段：显示 VIX 期货最新价（现货指数已收盘）">期货</span>`
     : '';
   const srcNote = vqSrc === 'sina-spot'
     ? `新浪实时行情 ${vq.vixLiveDate || ''} ${vq.vixLiveTime || ''}（CBOE 官方收盘 ${vq.vixBaseDate || ''}）`
     : vqSrc === 'futures-est'
-    ? `非交易时段：VIX 现货已收盘（${vq.vixBaseDate || ''} 收盘 ${vq.vixBaseClose != null ? fmtPrice(vq.vixBaseClose) : '--'}），按 VIX 期货 ${vq.vixFutPrice != null ? fmtPrice(vq.vixFutPrice) : ''}（${fmtPct(vq.vixFutChg)}）折算`
+    ? `非交易时段：显示 VIX 期货 ${vq.vixFutPrice != null ? fmtPrice(vq.vixFutPrice) : ''}（${fmtPct(vq.vixFutChg)}），现货指数 ${vq.vixBaseDate || ''} 收盘 ${vq.vixBaseClose != null ? fmtPrice(vq.vixBaseClose) : '--'}。期货通常比现货高 0.5~2 点，阈值判断会略微提前`
     : vqSrc === 'live'
     ? `盘中估算：以 CBOE ${vq.vixBaseDate || ''} 收盘为基准，按 VIX 期货当日变动推算`
     : vqSrc === 'futures'
@@ -2958,7 +2958,7 @@ function vixyBarHtml(vixyPrice, vixyChg, vixySignal, qqqChg, fxChg, opts = {}) {
     const showHigh = hasHigh && (vq.vixSource === 'cboe' || vq.vixSource === 'sina-spot');
     const highLine = showHigh ? `盘中最高 ${fmtPrice(vq.vixHigh)}　` : '';
     const standLine = (vq.vixSource === 'live' || vq.vixSource === 'futures-est')
-      ? '当前为期货推算值，是否收盘站上 30 待官方收盘确认'
+      ? '当前为 VIX 期货报价（夜盘），是否收盘站上 30 待官方收盘确认'
       : vq.vixSource === 'sina-spot'
         ? '当前为盘中实时行情，是否收盘站上 30 待官方收盘确认'
         : `是否收盘站上 30：${vixyPrice >= 30 ? '是' : '否'}`;
@@ -2970,7 +2970,7 @@ function vixyBarHtml(vixyPrice, vixyChg, vixySignal, qqqChg, fxChg, opts = {}) {
     }
     return `
       <div class="vix-alert-detail">
-        <div><b>${vq.vixBaseDate || '最新交易日'}</b>　${highLine}${vq.vixSource === 'futures-est' ? '推算' : '收盘'} ${fmtPrice(vixyPrice)}（${fmtPct(vixyChg)}）</div>
+        <div><b>${vq.vixBaseDate || '最新交易日'}</b>　${highLine}${vq.vixSource === 'futures-est' ? '期货' : '收盘'} ${fmtPrice(vixyPrice)}（${fmtPct(vixyChg)}）${vq.vixSource === 'futures-est' && vq.vixBaseClose != null ? `　现货收盘 ${fmtPrice(vq.vixBaseClose)}` : ''}</div>
         <div>${standLine}</div>
         ${compLine ? `<div>${compLine}</div>` : ''}
         <div>${qqqLine}</div>

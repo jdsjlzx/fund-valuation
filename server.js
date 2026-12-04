@@ -1332,8 +1332,14 @@ async function fetchVixQuote() {
       const f = fm[1].split(',');
       const price = Number(f[0]);
       const prevSettle = Number(f[7]);
+      const high = Number(f[3]);
+      const low = Number(f[4]);
       if (Number.isFinite(price) && price > 0 && Number.isFinite(prevSettle) && prevSettle > 0) {
-        fut = { price, prevSettle, chgPct: (price / prevSettle - 1) * 100 };
+        fut = {
+          price, prevSettle, chgPct: (price / prevSettle - 1) * 100,
+          high: Number.isFinite(high) && high > 0 ? high : null,
+          low: Number.isFinite(low) && low > 0 ? low : null,
+        };
       }
     }
   } catch (e) {
@@ -1360,16 +1366,19 @@ async function fetchVixQuote() {
       regularMarketChangePercent: spot.chgPct,
     });
   } else if (fut && Math.abs(fut.chgPct) <= 30 && (spotFresh || last)) {
-    // 期货涨跌 → 现货等价点位（VIX 期货与现货有基差，只借用变动率，不用绝对价）
-    // |变动| > 30% 多为期货换月导致的昨结跳变，直接弃用，避免价格瞬间失真
-    const baseClose = spotFresh ? spot.price : last.close;
-    const est = baseClose * (1 + fut.chgPct / 100);
-    quote = vixQuote(est, baseClose, {
+    // 非交易时段：直接展示 VIX 期货（近月合约）最新价——外部行情软件在夜盘显示的就是这个数。
+    // 之前按「期货变动率 × 现货收盘」折算，得到的是既非现货也非期货的混合值（现货 18.45、
+    // 期货 20.15 时算成 19.5），用户对照行情软件会觉得我们慢半拍，故改为直接报期货价。
+    // 期货与现货存在基差（近期约 +1.5 点），因此同时带上现货收盘价供阈值判断参考。
+    const baseClose = spotFresh ? spot.price : (last ? last.close : null);
+    quote = vixQuote(fut.price, fut.prevSettle, {
       vixSource: 'futures-est',
       vixBaseDate: (last && last.date) || (spot && spot.date) || '',
       vixBaseClose: baseClose,
       vixFutPrice: +fut.price.toFixed(2),
       vixFutChg: +fut.chgPct.toFixed(2),
+      vixFutHigh: Number.isFinite(Number(fut.high)) && Number(fut.high) > 0 ? Number(fut.high) : null,
+      vixFutLow: Number.isFinite(Number(fut.low)) && Number(fut.low) > 0 ? Number(fut.low) : null,
     });
   } else if (last && prev) {
     quote = vixQuote(last.close, prev.close, {
