@@ -204,6 +204,17 @@
       font-size: 13px;
       font-weight: 600;
     }
+    /* 非交易时段按期货折算时的来源标记 */
+    .vixy-bar .vixy-src {
+      font-size: 9px;
+      font-weight: 400;
+      color: var(--text-muted);
+      border: 1px solid var(--border-header);
+      border-radius: 3px;
+      padding: 0 3px;
+      align-self: center;
+      line-height: 1.5;
+    }
     .vixy-bar .vixy-signal {
       font-size: 12px;
       font-weight: 600;
@@ -2840,16 +2851,23 @@ function macdSectionHtml() {
 function vixyBarHtml(vixyPrice, vixyChg, vixySignal, qqqChg, fxChg, opts = {}) {
   const showChgLink = !opts.hideChgLink;
   const chgCls = cls(vixyChg);
-  // vixSource=live 时价格是按 VIX 期货当日变动率估算的现货，前缀 ≈ 提示非官方收盘价
+  // futures-est / live：价格按 VIX 期货变动率折算，非官方收盘价，前缀 ≈ 提示
   const vq = opts.vixQuote || {};
-  const approx = vq.vixSource === 'live' ? '≈' : '';
+  const vqSrc = vq.vixSource;
+  const approx = vqSrc === 'live' ? '≈' : '';
   const priceTxt = `${approx}${fmtPrice(vixyPrice)}`;
   const chgTxt = fmtPct(vixyChg);
-  const srcNote = vq.vixSource === 'sina-spot'
+  // 非交易时段用期货推算时，价格后面挂一个极小的来源标记，避免误读成现货
+  const srcTag = vqSrc === 'futures-est'
+    ? `<span class="vixy-src" title="VIX 现货已收盘，按 VIX 期货变动率折算">期货</span>`
+    : '';
+  const srcNote = vqSrc === 'sina-spot'
     ? `新浪实时行情 ${vq.vixLiveDate || ''} ${vq.vixLiveTime || ''}（CBOE 官方收盘 ${vq.vixBaseDate || ''}）`
-    : vq.vixSource === 'live'
+    : vqSrc === 'futures-est'
+    ? `非交易时段：VIX 现货已收盘（${vq.vixBaseDate || ''} 收盘 ${vq.vixBaseClose != null ? fmtPrice(vq.vixBaseClose) : '--'}），按 VIX 期货 ${vq.vixFutPrice != null ? fmtPrice(vq.vixFutPrice) : ''}（${fmtPct(vq.vixFutChg)}）折算`
+    : vqSrc === 'live'
     ? `盘中估算：以 CBOE ${vq.vixBaseDate || ''} 收盘为基准，按 VIX 期货当日变动推算`
-    : vq.vixSource === 'futures'
+    : vqSrc === 'futures'
       ? 'CBOE 日线暂不可达，当前显示 VIX 期货价格，仅供参考'
       : vq.vixBaseDate ? `CBOE 官方收盘 ${vq.vixBaseDate}` : '';
   const labelAttr = srcNote ? ` title="${srcNote}"` : '';
@@ -2859,7 +2877,7 @@ function vixyBarHtml(vixyPrice, vixyChg, vixySignal, qqqChg, fxChg, opts = {}) {
     <div class="vixy-bar">
       <div class="vixy-row">
         <span class="vixy-label"${labelAttr}>VIX 恐慌指数</span>
-        <span class="vixy-price ${chgCls}">${priceTxt}</span>
+        <span class="vixy-price ${chgCls}">${priceTxt}</span>${srcTag}
         <span class="vixy-chg ${chgCls}">${chgTxt}</span>
         <span class="vixy-signal ${vixySignal.cls}">${vixySignal.text}</span>
         ${showChgLink ? `<span class="vixy-chg-link" onclick="go('#/history')">涨跌幅统计</span>` : ''}
@@ -2902,7 +2920,7 @@ function vixyBarHtml(vixyPrice, vixyChg, vixySignal, qqqChg, fxChg, opts = {}) {
     const hasHigh = Number.isFinite(vq.vixHigh) && vq.vixHigh > 0;
     const showHigh = hasHigh && (vq.vixSource === 'cboe' || vq.vixSource === 'sina-spot');
     const highLine = showHigh ? `盘中最高 ${fmtPrice(vq.vixHigh)}　` : '';
-    const standLine = vq.vixSource === 'live'
+    const standLine = (vq.vixSource === 'live' || vq.vixSource === 'futures-est')
       ? '当前为期货推算值，是否收盘站上 30 待官方收盘确认'
       : vq.vixSource === 'sina-spot'
         ? '当前为盘中实时行情，是否收盘站上 30 待官方收盘确认'
@@ -2915,7 +2933,7 @@ function vixyBarHtml(vixyPrice, vixyChg, vixySignal, qqqChg, fxChg, opts = {}) {
     }
     return `
       <div class="vix-alert-detail">
-        <div><b>${vq.vixBaseDate || '最新交易日'}</b>　${highLine}收盘 ${fmtPrice(vixyPrice)}（${fmtPct(vixyChg)}）</div>
+        <div><b>${vq.vixBaseDate || '最新交易日'}</b>　${highLine}${vq.vixSource === 'futures-est' ? '推算' : '收盘'} ${fmtPrice(vixyPrice)}（${fmtPct(vixyChg)}）</div>
         <div>${standLine}</div>
         ${compLine ? `<div>${compLine}</div>` : ''}
         <div>${qqqLine}</div>
@@ -2928,7 +2946,7 @@ function vixyBarHtml(vixyPrice, vixyChg, vixySignal, qqqChg, fxChg, opts = {}) {
       ${flagHtml}
       <div class="vixy-row">
         <span class="vixy-label"${labelAttr}>VIX 恐慌指数</span>
-        <span class="vixy-price">${priceTxt}</span>
+        <span class="vixy-price">${priceTxt}</span>${srcTag}
         <span class="vixy-chg ${chgCls}">${chgTxt}</span>
         <span class="vixy-signal ${vixySignal.cls}">${vixySignal.text}</span>
       </div>

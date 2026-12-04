@@ -1232,7 +1232,7 @@ async function fetchSinaFutures(symbols = ['NQ', 'ES', 'YM']) {
 // ─────────────────────────────────────────────────────────────
 const VIX_CSV_URL = 'https://cdn-api.cboe.com/api/global/us_indices/daily_prices/VIX_History.csv';
 const VIX_CSV_TTL = 30 * 60_000;
-const VIX_QUOTE_TTL = 30_000;
+const VIX_QUOTE_TTL = 12_000;   // 12 秒：非交易时段跟期货走，刷新太慢会显得"不动"
 let _vixCsv = { ts: 0, rows: [] };
 let _vixQuoteCache = { ts: 0, data: null };
 
@@ -1342,29 +1342,41 @@ async function fetchVixQuote() {
 
   const last = rows.length ? rows[rows.length - 1] : null;
   const prev = rows.length >= 2 ? rows[rows.length - 2] : null;
-  // 现货日期晚于 CBOE CSV 最后一天 → 美股盘中，直接展示实时现货，不再停留在昨收
-  const liveSpot = spot && last && spot.date > last.date;
+  // VIX 现货（znb_VIX）只在美股常规时段 9:30–16:00 ET 跳动，收盘后就是冻结值。
+  // 所以：常规时段读现货实时价；盘前/盘后/夜盘/休市改读 VIX 期货（hf_VX）的变动率，
+  // 以最近一次现货收盘为基准折算成等价点位，保证这段时间数字仍在动。
+  const usState = getUSMarketState();
+  // 现货报价日期是北京时间日期：超过 5 天视为数据源断了，避免拿陈旧值当基准
+  const bjToday = new Date(Date.now() + 8 * 3600_000).toISOString().slice(0, 10);
+  const spotAgeDays = spot && /^\d{4}-\d{2}-\d{2}$/.test(spot.date || '')
+    ? (Date.parse(bjToday) - Date.parse(spot.date)) / 86400_000 : 99;
+  const spotFresh = !!spot && spot.price > 0 && spotAgeDays <= 5;
   let quote = null;
-  if (liveSpot) {
-    quote = vixQuote(spot.price, spot.prevClose || last.close, {
-      vixSource: 'sina-spot', vixBaseDate: last.date,
+  if (usState === 'REGULAR' && spotFresh) {
+    quote = vixQuote(spot.price, spot.prevClose || last?.close || spot.price, {
+      vixSource: 'sina-spot', vixBaseDate: last?.date,
       vixLiveDate: spot.date, vixLiveTime: spot.time,
       vixHigh: spot.high, vixLow: spot.low,
       regularMarketChangePercent: spot.chgPct,
     });
-  } else if (rows.length >= 2) {
-    const csvStale = latestClosedUsSessionMs() > last.ms;
-    // 变动率 < 0.05% 视为期货端没有新成交（周末/节假日/停市），直接用 CSV 收盘
-    if (csvStale && fut && Math.abs(fut.chgPct) >= 0.05) {
-      const est = last.close * (1 + fut.chgPct / 100);
-      quote = vixQuote(est, last.close, { vixSource: 'live', vixBaseDate: last.date });
-    } else {
-      quote = vixQuote(last.close, prev.close, {
-        vixSource: 'cboe', vixBaseDate: last.date,
-        vixHigh: Number.isFinite(last.high) ? last.high : null,
-        vixLow: Number.isFinite(last.low) ? last.low : null,
-      });
-    }
+  } else if (fut && Math.abs(fut.chgPct) <= 30 && (spotFresh || last)) {
+    // 期货涨跌 → 现货等价点位（VIX 期货与现货有基差，只借用变动率，不用绝对价）
+    // |变动| > 30% 多为期货换月导致的昨结跳变，直接弃用，避免价格瞬间失真
+    const baseClose = spotFresh ? spot.price : last.close;
+    const est = baseClose * (1 + fut.chgPct / 100);
+    quote = vixQuote(est, baseClose, {
+      vixSource: 'futures-est',
+      vixBaseDate: (last && last.date) || (spot && spot.date) || '',
+      vixBaseClose: baseClose,
+      vixFutPrice: +fut.price.toFixed(2),
+      vixFutChg: +fut.chgPct.toFixed(2),
+    });
+  } else if (last && prev) {
+    quote = vixQuote(last.close, prev.close, {
+      vixSource: 'cboe', vixBaseDate: last.date,
+      vixHigh: Number.isFinite(last.high) ? last.high : null,
+      vixLow: Number.isFinite(last.low) ? last.low : null,
+    });
   } else if (spot) {
     quote = vixQuote(spot.price, spot.prevClose || fut?.prevSettle || spot.price, {
       vixSource: 'sina-spot', vixLiveDate: spot.date, vixLiveTime: spot.time,
