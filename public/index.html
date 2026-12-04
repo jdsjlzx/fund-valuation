@@ -1381,6 +1381,18 @@
     .etf-market-link > div { margin-top: 5px; line-height: 1.6; color: var(--text-secondary); }
     .etf-market-refs i { font-style: normal; font-weight: 600; color: var(--text-primary); margin-right: 3px; }
     .etf-market-refs small { font-size: 9px; font-weight: 400; color: var(--text-secondary); margin-left: 2px; }
+    /* 夜盘/估算标记：一个字的胶囊 + 时间，完整口径见 title */
+    .etf-market-refs small.ref-flag {
+      font-size: 9px;
+      color: var(--text-secondary);
+      background: var(--bg-active);
+      border-radius: 2px;
+      padding: 1px 3px;
+      margin: 0 5px 0 2px;
+      letter-spacing: 0;
+      align-self: center;
+      line-height: 1.15;
+    }
     .etf-market-refs b { font-size: 13px; font-weight: 700; font-variant-numeric: tabular-nums; }
     .etf-session-quote { margin: 8px 0 9px; }
     .etf-hero-head { display: flex; width: 100%; align-items: baseline; justify-content: space-between; gap: 8px 14px; flex-wrap: wrap; }
@@ -3727,6 +3739,8 @@ function etfHeroHtml() {
   const qqq = LAST_MAP.QQQ;
   const qqqPct = effectiveChange(qqq, { mode: '24h' });
   let qqqSession = qqq && ({ PRE: '盘前', PREPRE: '盘前', POST: '盘后', OVERNIGHT: '夜盘' })[qqq.marketState] || '';
+  // 行内只留极简标记（"估 10:25"），完整来源/盘口/延迟放进 title，避免挤掉一整行
+  let qqqShort = { '盘前': '前', '盘后': '后', '夜盘': '夜' }[qqqSession] || '';
   if (qqq && qqq.marketState === 'OVERNIGHT') {
     const at = qqq.overnightAsOf;
     const time = Number.isFinite(at) ? new Date(at).toLocaleTimeString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false, hour: '2-digit', minute: '2-digit' }) : '';
@@ -3744,6 +3758,9 @@ function etfHeroHtml() {
       qqq.overnightSource && !Number.isFinite(at) ? '时间未确认' : '', quote,
       qqq.overnightStale || LAST_STALE || lag > 5 ? `滞后${lag == null ? '' : lag + '分钟'}` : ''].filter(Boolean).join(' · ');
     if (qqq.overnightSource === 'unavailable') qqqSession = '夜盘数据不可用';
+    // 估算不算真实成交，标记用「估」，真实夜盘成交用「夜」
+    qqqShort = qqqSession === '夜盘数据不可用' ? ''
+      : [qqq.overnightEstimated ? '估' : '夜', time].filter(Boolean).join(' ');
   }
   const pct = v => Number.isFinite(v) ? `${v > 0 ? '+' : ''}${fmtPct(v)}` : '--';
   return `
@@ -3754,7 +3771,7 @@ function etfHeroHtml() {
           <span><i>上证</i><b class="${cls(shPct)}">${pct(shPct)}</b></span>
           <span><i>韩国</i><b class="${cls(kospiPct)}">${pct(kospiPct)}</b></span>
           <span><i>日经</i><b class="${cls(n225Pct)}">${pct(n225Pct)}</b></span>
-          <span><i>QQQ${qqqSession ? `<small>${qqqSession}</small>` : ''}</i><b class="${cls(qqqPct)}">${pct(qqqPct)}</b></span>
+          <span${qqqSession ? ` title="${escHtml(qqqSession)}"` : ''}><i>QQQ</i>${qqqShort ? `<small class="ref-flag">${escHtml(qqqShort)}</small>` : ''}<b class="${cls(qqqPct)}">${pct(qqqPct)}</b></span>
         </div>
       </div>
     </div>`;
