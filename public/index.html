@@ -1367,9 +1367,9 @@
     .etf-eye-panel .etf-premarket-adj-item { color: var(--etf-eye-sub); }
 
     .etf-hero { margin-bottom: 7px; }
-    .etf-hero-title { display: flex; align-items: baseline; justify-content: space-between; gap: 4px 12px; flex-wrap: wrap; }
-    .etf-hero-name { font-size: 12px; font-weight: 700; color: var(--text-primary); }
-    .etf-market-refs { display: flex; align-items: baseline; gap: 5px 11px; flex-wrap: wrap; margin-left: auto; font-size: 12px; }
+    .etf-hero-title { display: flex; align-items: baseline; justify-content: space-between; gap: 4px 10px; flex-wrap: nowrap; }
+    .etf-hero-name { font-size: 12px; font-weight: 700; color: var(--text-primary); flex-shrink: 0; }
+    .etf-market-refs { display: flex; align-items: baseline; gap: 0 9px; flex-wrap: nowrap; margin-left: auto; font-size: 12px; min-width: 0; }
     .etf-market-refs > span { display: inline-flex; align-items: baseline; flex-wrap: wrap; gap: 2px 0; white-space: nowrap; }
     .etf-motion-tag { display: inline-flex; align-items: baseline; gap: 3px; padding: 1px 4px; margin-left: 4px; border-radius: 4px; font-size: 9px; font-style: normal; color: var(--text-primary); background: var(--etf-panel); border-left: 2px solid var(--text-muted); }
     .etf-motion-tag.drop { border-left-color: var(--down); }
@@ -1394,6 +1394,24 @@
       line-height: 1.15;
     }
     .etf-market-refs b { font-size: 13px; font-weight: 700; font-variant-numeric: tabular-nums; }
+    .etf-market-refs .rf-time { margin-left: 2px; }
+    /* 窄屏仍要挤在一行：逐级缩号，时间在更窄时隐去（完整口径仍在 title 里） */
+    @media (max-width: 430px) {
+      .etf-hero-name { font-size: 11px; }
+      .etf-market-refs { font-size: 11px; gap: 0 6px; }
+      .etf-market-refs i { margin-right: 1px; }
+      .etf-market-refs b { font-size: 11.5px; }
+      .etf-market-refs small.ref-flag { font-size: 8px; padding: 1px 2px; margin: 0 3px 0 1px; }
+      .etf-market-refs .rf-time { display: none; }
+    }
+    @media (max-width: 395px) {
+      .etf-market-refs { font-size: 10.5px; gap: 0 5px; }
+      .etf-market-refs b { font-size: 11px; }
+    }
+    /* 极窄屏（<370）优先保证可读性，宁可整块换行也不硬挤 */
+    @media (max-width: 370px) {
+      .etf-hero-title { flex-wrap: wrap; }
+    }
     .etf-session-quote { margin: 8px 0 9px; }
     .etf-hero-head { display: flex; width: 100%; align-items: baseline; justify-content: space-between; gap: 8px 14px; flex-wrap: wrap; }
     .etf-hero-price { font-size: 23px; font-weight: 700; line-height: 1.2; font-variant-numeric: tabular-nums; }
@@ -3739,8 +3757,9 @@ function etfHeroHtml() {
   const qqq = LAST_MAP.QQQ;
   const qqqPct = effectiveChange(qqq, { mode: '24h' });
   let qqqSession = qqq && ({ PRE: '盘前', PREPRE: '盘前', POST: '盘后', OVERNIGHT: '夜盘' })[qqq.marketState] || '';
-  // 行内只留极简标记（"估 10:25"），完整来源/盘口/延迟放进 title，避免挤掉一整行
-  let qqqShort = { '盘前': '前', '盘后': '后', '夜盘': '夜' }[qqqSession] || '';
+  // 行内只留极简标记（"估 10:29"），完整来源/盘口/延迟放进 title，避免挤掉一整行
+  let qqqTag = { '盘前': '前', '盘后': '后', '夜盘': '夜' }[qqqSession] || '';
+  let qqqTime = '';
   if (qqq && qqq.marketState === 'OVERNIGHT') {
     const at = qqq.overnightAsOf;
     const time = Number.isFinite(at) ? new Date(at).toLocaleTimeString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false, hour: '2-digit', minute: '2-digit' }) : '';
@@ -3757,10 +3776,9 @@ function etfHeroHtml() {
     qqqSession = [qqq.overnightEstimated ? source || '夜盘估算' : `夜盘${source ? ' · ' + source : ''}`, time,
       qqq.overnightSource && !Number.isFinite(at) ? '时间未确认' : '', quote,
       qqq.overnightStale || LAST_STALE || lag > 5 ? `滞后${lag == null ? '' : lag + '分钟'}` : ''].filter(Boolean).join(' · ');
-    if (qqq.overnightSource === 'unavailable') qqqSession = '夜盘数据不可用';
+    if (qqq.overnightSource === 'unavailable') { qqqSession = '夜盘数据不可用'; qqqTag = ''; }
     // 估算不算真实成交，标记用「估」，真实夜盘成交用「夜」
-    qqqShort = qqqSession === '夜盘数据不可用' ? ''
-      : [qqq.overnightEstimated ? '估' : '夜', time].filter(Boolean).join(' ');
+    else if (qqqSession !== '夜盘数据不可用') { qqqTag = qqq.overnightEstimated ? '估' : '夜'; qqqTime = time; }
   }
   const pct = v => Number.isFinite(v) ? `${v > 0 ? '+' : ''}${fmtPct(v)}` : '--';
   return `
@@ -3771,7 +3789,7 @@ function etfHeroHtml() {
           <span><i>上证</i><b class="${cls(shPct)}">${pct(shPct)}</b></span>
           <span><i>韩国</i><b class="${cls(kospiPct)}">${pct(kospiPct)}</b></span>
           <span><i>日经</i><b class="${cls(n225Pct)}">${pct(n225Pct)}</b></span>
-          <span${qqqSession ? ` title="${escHtml(qqqSession)}"` : ''}><i>QQQ</i>${qqqShort ? `<small class="ref-flag">${escHtml(qqqShort)}</small>` : ''}<b class="${cls(qqqPct)}">${pct(qqqPct)}</b></span>
+          <span${qqqSession ? ` title="${escHtml(qqqSession)}"` : ''}><i>QQQ</i>${qqqTag ? `<small class="ref-flag">${escHtml(qqqTag)}${qqqTime ? `<span class="rf-time">${escHtml(qqqTime)}</span>` : ''}</small>` : ''}<b class="${cls(qqqPct)}">${pct(qqqPct)}</b></span>
         </div>
       </div>
     </div>`;
