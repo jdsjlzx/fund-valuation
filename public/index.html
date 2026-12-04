@@ -189,12 +189,18 @@
     .vixy-bar .vixy-row {
       display: flex;
       align-items: center;
-      gap: 10px;
+      justify-content: center;
+      /* 窄屏放不下时整块换行，绝不把「恐慌指数」「期货」拆成竖排 */
+      flex-wrap: wrap;
+      gap: 3px 10px;
+      max-width: 100%;
     }
+    .vixy-bar .vixy-row > * { flex: 0 0 auto; white-space: nowrap; }
     .vixy-bar .vixy-price {
       font-size: 19px;
       font-weight: 700;
       font-variant-numeric: tabular-nums;
+      line-height: 1.2;
     }
     .vixy-bar .vixy-label {
       font-size: 12px;
@@ -223,6 +229,23 @@
       min-width: 46px;
       text-align: center;
       border: 1px solid currentColor;
+    }
+    /* 手机窄屏：整体缩一号，保证 5 个元素仍能排成一行 */
+    @media (max-width: 430px) {
+      .vixy-bar { padding: 8px 10px; }
+      .vixy-bar .vixy-row { gap: 3px 7px; }
+      .vixy-bar .vixy-label { font-size: 11px; }
+      .vixy-bar .vixy-price { font-size: 17px; }
+      .vixy-bar .vixy-chg { font-size: 12px; }
+      .vixy-bar .vixy-signal { font-size: 11px; padding: 2px 6px; min-width: 40px; }
+      .vixy-bar .vixy-src { font-size: 8px; padding: 0 2px; }
+      .vixy-bar .vixy-chg-link { font-size: 10px; padding: 1px 6px; }
+    }
+    @media (max-width: 360px) {
+      .vixy-bar .vixy-row { gap: 3px 6px; }
+      .vixy-bar .vixy-label { font-size: 10px; }
+      .vixy-bar .vixy-price { font-size: 16px; }
+      .vixy-bar .vixy-chg { font-size: 11px; }
     }
     .vixy-bar .vixy-action {
       margin-top: 5px;
@@ -1417,9 +1440,23 @@
       .etf-market-refs { font-size: 10.5px; gap: 0 5px; }
       .etf-market-refs b { font-size: 11px; }
     }
-    /* 极窄屏（<370）优先保证可读性，宁可整块换行也不硬挤 */
-    @media (max-width: 370px) {
-      .etf-hero-title { flex-wrap: wrap; }
+    /* 360/375 宽的手机（主流安卓、iPhone mini 及以下）再收一档，仍保持一行 */
+    @media (max-width: 375px) {
+      .etf-hero-title { gap: 4px 8px; }
+      .etf-hero-name { font-size: 11px; }
+      .etf-market-refs { font-size: 10px; gap: 0 4px; }
+      .etf-market-refs i { margin-right: 1px; }
+      .etf-market-refs b { font-size: 10.5px; }
+      .etf-market-refs small.ref-flag { font-size: 7.5px; padding: 1px 1px; margin: 0 2px 0 1px; }
+    }
+    @media (max-width: 360px) {
+      .etf-market-refs { font-size: 9.5px; gap: 0 4px; }
+      .etf-market-refs b { font-size: 10px; }
+    }
+    /* 极窄屏（<335）才换行：参考指数整行铺满，右侧对齐，看起来是刻意排版而非挤压 */
+    @media (max-width: 335px) {
+      .etf-hero-title { flex-wrap: wrap; row-gap: 3px; }
+      .etf-market-refs { flex: 1 0 100%; margin-left: 0; justify-content: space-between; }
     }
     .etf-session-quote { margin: 8px 0 9px; }
     .etf-hero-head { display: flex; width: 100%; align-items: baseline; justify-content: space-between; gap: 8px 14px; flex-wrap: wrap; }
