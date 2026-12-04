@@ -5476,6 +5476,9 @@ function renderList(forceList = false) {
   // 「昨日盘后」视图：用基金公司已公布的官方净值，而不是盘中估值；badge/状态栏都改口径
   const useNav = forceList && Object.keys(navMap).length > 0;
   const navDate = useNav ? (Object.values(navMap)[0]?.date || '') : '';
+  // 已收盘、但基金公司还没披露净值的交易日：第三方 App 的「当日涨跌」通常就是这一天的估算
+  const pendingDate = useNav && LATEST_SESSION && LATEST_SESSION.success && LATEST_SESSION.date > navDate
+    ? LATEST_SESSION.date : '';
   const mktLabel = useNav ? `净值 ${navDate.slice(5)}` : marketLabel(map);
   // 「昨日盘后」顶部指数也切换到已收盘的上一交易日，避免与官方净值口径错位
   const usePrev = useNav && PREV_SESSION && PREV_SESSION.success;
@@ -5569,7 +5572,7 @@ function renderList(forceList = false) {
       </div>
     </div>
     <div class="status-bar">${useNav
-      ? `基金公司已公布官方净值&ensp;<span class="mkt">${mktLabel}</span>${ps ? ` · 指数为 ${String(ps.date || '').slice(5)} 收盘` : ''}, 仅供参考`
+      ? `基金公司已公布官方净值&ensp;<span class="mkt">${mktLabel}</span>${ps ? ` · 指数为 ${String(ps.date || '').slice(5)} 收盘` : ''}${pendingDate ? ` · ${pendingDate.slice(5)} 已收盘待披露` : ''}, 仅供参考`
       : `基于季报真实持仓计算&ensp;更新于 ${nowStr()}(<span class="mkt">${mktLabel}</span>), 仅供参考`}<span class="${dotClass}"></span>
     </div>
     <div class="list-toolbar">
@@ -5688,6 +5691,9 @@ function renderDetail(idx, mode) {
   const navInfo = isNav ? navMap[fund.code] : null;
   const navDate = navInfo?.date || '';
   const est = isNav ? (navInfo?.chg ?? null) : calcFund(fund, map, fxChg, opts);
+  // 官方净值日之后若已有收盘交易日，说明那天净值还没出（第三方 App 显示的是估算，不是净值）
+  const pendingDate = isNav && LATEST_SESSION && LATEST_SESSION.success && LATEST_SESSION.date > navDate
+    ? LATEST_SESSION.date : '';
   if (isNav && !prevHoldingsLoadedCodes.has(fund.code + '@' + (navDate || 'latest')) && !prevHoldingsLoading) loadPrevHoldings(fund, navDate || null);
 
   const ordered = [...(fund.holdings || [])];
@@ -5757,7 +5763,7 @@ function renderDetail(idx, mode) {
         <span class="est-label">${isNav ? `净值 ${navDate.slice(5)}:` : mode === '24h' ? mktLabel24h + ':' : '估值:'}</span><span class="${cls(est)}">${fmtPct(est)}</span>
       </div>
     </div>
-    ${isNav ? `<div class="detail-nav-note">官方净值 ${navDate || '已公布'} · 下列持仓为上一交易日收盘涨跌（非盘中实时）</div>` : ''}
+    ${isNav ? `<div class="detail-nav-note">官方净值 ${navDate || '已公布'} · 下列持仓为上一交易日收盘涨跌（非盘中实时）${pendingDate ? ` · ${pendingDate.slice(5)} 已收盘，净值待披露` : ''}</div>` : ''}
     <div class="table-head">
       <span class="col-name">名称</span>
       <span class="col-pct">占比</span>
@@ -5808,6 +5814,8 @@ let historySortMode = 'desc'; // 'desc' | 'asc' | 'default'
 let ddMap = {};               // code → maxDD（近一年最大回撤，负数如 -40.75）
 let navMap = {};              // code → 最新官方净值 { date, nav, chg }，供「昨日盘后」视图使用
 let PREV_SESSION = null;      // 最近一个已收盘美股交易日的指数收盘涨跌，供「昨日盘后」顶部使用
+let LATEST_SESSION = null;    // 最新已收盘美股交易日：晚于官方净值日时，说明该日净值「待披露」
+let latestSessionTs = 0;
 let prevHoldingsMap = {};     // symbol → { chg, date, source }，盘后详情页持仓「上一交易日收盘」涨跌
 let prevHoldingsLoading = false;
 let prevHoldingsLoadedCodes = new Set(); // 已拉取过上一交易日收盘的基金，避免轮询重复请求
@@ -5825,6 +5833,22 @@ async function loadPrevSession(date) {
     const r0 = currentRoute();
     if (r0.view === 'list' || (r0.view === 'detail' && r0.mode === 'nav')) rerender();
   } catch (e) { /* 静默失败，不影响主页面 */ }
+}
+
+// 最新已收盘美股交易日：净值日之后若仍有已收盘交易日，说明官方净值「还没出到那一天」。
+// QDII 净值 T+2 披露，第三方 App 常把这一天的持仓估算当「收盘涨跌幅」展示，两个数天然差一天。
+async function loadLatestSession() {
+  if (LATEST_SESSION && Date.now() - latestSessionTs < 5 * 60_000) return;
+  try {
+    const r = await fetch('/api/prev-session');
+    if (!r.ok) return;
+    const json = await r.json();
+    if (!json.success) return;
+    LATEST_SESSION = json;
+    latestSessionTs = Date.now();
+    const r0 = currentRoute();
+    if (r0.view === 'list' || (r0.view === 'detail' && r0.mode === 'nav')) rerender();
+  } catch (e) { /* 静默失败：拿不到就不显示提示 */ }
 }
 
 // 盘后详情页：按当前基金持仓拉取「净值日当天收盘」涨跌
@@ -5863,6 +5887,7 @@ async function loadDrawdownData() {
     const navDates = Object.values(navMap).map(v => v && v.date).filter(Boolean).sort();
     const navDate = navDates.length ? navDates[navDates.length - 1] : null;
     if (navDate) loadPrevSession(navDate); else loadPrevSession();
+    loadLatestSession();  // 非阻塞：判断是否存在「已收盘但净值未披露」的交易日
     const r0 = currentRoute();
     if (r0.view === 'list' || (r0.view === 'detail' && r0.mode === 'nav')) rerender();
   } catch (e) { /* 静默失败，不影响主页面 */ }
