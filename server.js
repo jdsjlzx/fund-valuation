@@ -1366,11 +1366,20 @@ async function fetchVixQuote() {
       regularMarketChangePercent: spot.chgPct,
     });
   } else if (fut && Math.abs(fut.chgPct) <= 30 && (spotFresh || last)) {
-    // 非交易时段：直接展示 VIX 期货（近月合约）最新价——外部行情软件在夜盘显示的就是这个数。
-    // 之前按「期货变动率 × 现货收盘」折算，得到的是既非现货也非期货的混合值（现货 18.45、
-    // 期货 20.15 时算成 19.5），用户对照行情软件会觉得我们慢半拍，故改为直接报期货价。
-    // 期货与现货存在基差（近期约 +1.5 点），因此同时带上现货收盘价供阈值判断参考。
+    // 非交易时段：主数字直接报 VIX 期货（近月）最新价——外部行情软件在夜盘显示的就是这个数。
+    // 但分级阈值是按「VIX 指数」回测出来的，期货含基差，所以要再给一个「指数等效」：
+    //   基差 = 期货上日结算 − 现货收盘（最近一次已知的稳定基差）
+    //   指数等效 = 期货最新价 − 基差
+    // 前端展示期货价、判级用指数等效，并在旁边标出等效值，避免「20 却显示正常」的错乱。
     const baseClose = spotFresh ? spot.price : (last ? last.close : null);
+    let basis = null;
+    let equiv = null;
+    if (baseClose != null && baseClose > 0) {
+      basis = fut.prevSettle - baseClose;
+      // 基差异常（换月、数据错、极端 backwardation）时不做修正，直接用期货价
+      if (!Number.isFinite(basis) || Math.abs(basis) > baseClose * 0.4) basis = 0;
+      equiv = +(fut.price - basis).toFixed(2);
+    }
     quote = vixQuote(fut.price, fut.prevSettle, {
       vixSource: 'futures-est',
       vixBaseDate: (last && last.date) || (spot && spot.date) || '',
@@ -1379,6 +1388,8 @@ async function fetchVixQuote() {
       vixFutChg: +fut.chgPct.toFixed(2),
       vixFutHigh: Number.isFinite(Number(fut.high)) && Number(fut.high) > 0 ? Number(fut.high) : null,
       vixFutLow: Number.isFinite(Number(fut.low)) && Number(fut.low) > 0 ? Number(fut.low) : null,
+      vixBasis: basis == null ? null : +basis.toFixed(2),
+      vixIndexEquiv: equiv,
     });
   } else if (last && prev) {
     quote = vixQuote(last.close, prev.close, {

@@ -221,6 +221,15 @@
       align-self: center;
       line-height: 1.5;
     }
+    /* 夜盘：期货价旁边标出「指数等效」，让分级徽章和数字自洽 */
+    .vixy-bar .vixy-eq {
+      font-size: 9.5px;
+      font-weight: 400;
+      color: var(--text-muted);
+      font-variant-numeric: tabular-nums;
+      border-bottom: 1px dotted currentColor;
+      padding-bottom: 1px;
+    }
     .vixy-bar .vixy-signal {
       font-size: 12px;
       font-weight: 600;
@@ -239,6 +248,7 @@
       .vixy-bar .vixy-chg { font-size: 12px; }
       .vixy-bar .vixy-signal { font-size: 11px; padding: 2px 6px; min-width: 40px; }
       .vixy-bar .vixy-src { font-size: 8px; padding: 0 2px; }
+      .vixy-bar .vixy-eq { font-size: 9px; }
       .vixy-bar .vixy-chg-link { font-size: 10px; padding: 1px 6px; }
     }
     @media (max-width: 360px) {
@@ -2894,6 +2904,12 @@ function vixyBarHtml(vixyPrice, vixyChg, vixySignal, qqqChg, fxChg, opts = {}) {
   const approx = vqSrc === 'live' ? '≈' : '';
   const priceTxt = `${approx}${fmtPrice(vixyPrice)}`;
   const chgTxt = fmtPct(vixyChg);
+  // 判级用的点位：夜盘为指数等效（期货 − 基差），其余时段等于展示价
+  const lv = Number.isFinite(opts.judgePrice) ? opts.judgePrice : vixyPrice;
+  // 夜盘额外把「指数等效」标出来，让徽章和数字自洽
+  const eqTag = (vqSrc === 'futures-est' && Number.isFinite(vq.vixIndexEquiv))
+    ? `<span class="vixy-eq" title="指数等效 = 期货 ${vq.vixFutPrice != null ? fmtPrice(vq.vixFutPrice) : ''} − 基差 ${vq.vixBasis != null ? fmtPrice(vq.vixBasis) : ''}；现货指数 ${vq.vixBaseDate || ''} 收盘 ${vq.vixBaseClose != null ? fmtPrice(vq.vixBaseClose) : '--'}。分级阈值按此等效值判断">等效 ${fmtPrice(vq.vixIndexEquiv)}</span>`
+    : '';
   // 非交易时段用期货时，价格后面挂一个极小的来源标记，避免误读成现货
   const srcTag = vqSrc === 'futures-est'
     ? `<span class="vixy-src" title="非交易时段：显示 VIX 期货最新价（现货指数已收盘）">期货</span>`
@@ -2901,7 +2917,7 @@ function vixyBarHtml(vixyPrice, vixyChg, vixySignal, qqqChg, fxChg, opts = {}) {
   const srcNote = vqSrc === 'sina-spot'
     ? `新浪实时行情 ${vq.vixLiveDate || ''} ${vq.vixLiveTime || ''}（CBOE 官方收盘 ${vq.vixBaseDate || ''}）`
     : vqSrc === 'futures-est'
-    ? `非交易时段：显示 VIX 期货 ${vq.vixFutPrice != null ? fmtPrice(vq.vixFutPrice) : ''}（${fmtPct(vq.vixFutChg)}），现货指数 ${vq.vixBaseDate || ''} 收盘 ${vq.vixBaseClose != null ? fmtPrice(vq.vixBaseClose) : '--'}。期货通常比现货高 0.5~2 点，阈值判断会略微提前`
+    ? `非交易时段：显示 VIX 期货 ${vq.vixFutPrice != null ? fmtPrice(vq.vixFutPrice) : ''}（${fmtPct(vq.vixFutChg)}）；分级按指数等效 ${vq.vixIndexEquiv != null ? fmtPrice(vq.vixIndexEquiv) : '--'}（期货减基差 ${vq.vixBasis != null ? fmtPrice(vq.vixBasis) : '0'}）判断。现货指数 ${vq.vixBaseDate || ''} 收盘 ${vq.vixBaseClose != null ? fmtPrice(vq.vixBaseClose) : '--'}`
     : vqSrc === 'live'
     ? `盘中估算：以 CBOE ${vq.vixBaseDate || ''} 收盘为基准，按 VIX 期货当日变动推算`
     : vqSrc === 'futures'
@@ -2910,11 +2926,11 @@ function vixyBarHtml(vixyPrice, vixyChg, vixySignal, qqqChg, fxChg, opts = {}) {
   const labelAttr = srcNote ? ` title="${srcNote}"` : '';
 
   // VIX < 20: 正常状态，仅显示价格信息
-  if (!vixyPrice || vixyPrice < 20) return `
+  if (!Number.isFinite(lv) || lv < 20) return `
     <div class="vixy-bar">
       <div class="vixy-row">
         <span class="vixy-label"${labelAttr}>VIX 恐慌指数</span>
-        <span class="vixy-price ${chgCls}">${priceTxt}</span>${srcTag}
+        <span class="vixy-price ${chgCls}">${priceTxt}</span>${srcTag}${eqTag}
         <span class="vixy-chg ${chgCls}">${chgTxt}</span>
         <span class="vixy-signal ${vixySignal.cls}">${vixySignal.text}</span>
         ${showChgLink ? `<span class="vixy-chg-link" onclick="go('#/history')">涨跌幅统计</span>` : ''}
@@ -2925,30 +2941,30 @@ function vixyBarHtml(vixyPrice, vixyChg, vixySignal, qqqChg, fxChg, opts = {}) {
   // 20–25 注意（小仓试探） / 25–30 准备小额加仓 / 30–35 加仓（分批起点）
   // 35–40 真正加仓（胜率赔率占优） / ≥40 重仓 / ≥50 满仓
   let alertCls, amount, tip, actionLabel = '建议加仓 QQQ：';
-  if (vixyPrice >= 50) {
+  if (lv >= 50) {
     alertCls = 'alert-full'; amount = '¥20,000'; tip = 'VIX ≥ 50，历史级恐慌，满仓买入';
-  } else if (vixyPrice >= 40) {
+  } else if (lv >= 40) {
     alertCls = 'alert-full'; amount = '¥10,000'; tip = 'VIX ≥ 40，危机级恐慌，重仓抄底';
-  } else if (vixyPrice >= 35) {
+  } else if (lv >= 35) {
     alertCls = 'alert-add'; amount = '¥8,000'; tip = 'VIX ≥ 35，胜率赔率占优，真正加仓、分批买入';
-  } else if (vixyPrice >= 30) {
+  } else if (lv >= 30) {
     alertCls = 'alert-add'; amount = '¥5,000'; tip = 'VIX ≥ 30，历史分批起点，胜率回升，分批加仓';
-  } else if (vixyPrice >= 25) {
+  } else if (lv >= 25) {
     alertCls = 'alert-buy'; amount = '¥2,000'; actionLabel = '预备资金：'; tip = 'VIX 25–30，恐慌升温，准备小额加仓、资金待命';
   } else {
     alertCls = 'alert-watch'; amount = '¥1,000'; actionLabel = '观察资金：'; tip = 'VIX ≥ 20，波动抬头，注意风险，暂不急于加仓';
   }
 
   // 25+ 显示醒目闪条：25–30 橙色「小额分批」，30+ 红色「加仓/真正加仓/重仓/满仓」
-  const flagHtml = vixyPrice >= 50 ? `<div class="vix-flag strong">【满仓买入信号】历史级恐慌</div>`
-                 : vixyPrice >= 40 ? `<div class="vix-flag strong">【重仓抄底信号】危机级恐慌</div>`
-                 : vixyPrice >= 35 ? `<div class="vix-flag">【加仓信号】胜率赔率占优</div>`
-                 : vixyPrice >= 30 ? `<div class="vix-flag">【加仓信号】分批买入</div>`
-                 : vixyPrice >= 25 ? `<div class="vix-flag warn">【准备加仓信号】小额分批</div>`
+  const flagHtml = lv >= 50 ? `<div class="vix-flag strong">【满仓买入信号】历史级恐慌</div>`
+                 : lv >= 40 ? `<div class="vix-flag strong">【重仓抄底信号】危机级恐慌</div>`
+                 : lv >= 35 ? `<div class="vix-flag">【加仓信号】胜率赔率占优</div>`
+                 : lv >= 30 ? `<div class="vix-flag">【加仓信号】分批买入</div>`
+                 : lv >= 25 ? `<div class="vix-flag warn">【准备加仓信号】小额分批</div>`
                  : '';
 
   // VIX ≥ 30 时在醒目条下方补一段关键数据，三个 tab 共用同一组件
-  const detailHtml = vixyPrice >= 30 ? (() => {
+  const detailHtml = lv >= 30 ? (() => {
     const qqq = (typeof LAST_MAP !== 'undefined' && LAST_MAP) ? LAST_MAP['QQQ'] : null;
     const qqqPrice = effectivePrice(qqq);
     const qqqLine = qqqPrice
@@ -2961,16 +2977,19 @@ function vixyBarHtml(vixyPrice, vixyChg, vixySignal, qqqChg, fxChg, opts = {}) {
       ? '当前为 VIX 期货报价（夜盘），是否收盘站上 30 待官方收盘确认'
       : vq.vixSource === 'sina-spot'
         ? '当前为盘中实时行情，是否收盘站上 30 待官方收盘确认'
-        : `是否收盘站上 30：${vixyPrice >= 30 ? '是' : '否'}`;
+        : `是否收盘站上 30：${lv >= 30 ? '是' : '否'}`;
     let compLine = '';
     if (vq.vixSource === 'cboe' || vq.vixSource === 'sina-spot') {
       const hi = hasHigh ? fmtPrice(vq.vixHigh) : '--';
       const hiCmp = hasHigh ? (vq.vixHigh >= 40.03 ? '高于' : '低于') : '';
       compLine = `对比 11-20：${vq.vixSource === 'sina-spot' ? '当前' : '收盘'} ${fmtPrice(vixyPrice)} ${vixyPrice >= 35.89 ? '高于' : '低于'} 35.89，盘中高 ${hi} ${hiCmp} 40.03。`;
     }
+    const futLine = vq.vixSource === 'futures-est'
+      ? `期货 ${fmtPrice(vixyPrice)}（${fmtPct(vixyChg)}）　指数等效 <b>${fmtPrice(lv)}</b>（减基差 ${vq.vixBasis != null ? fmtPrice(vq.vixBasis) : '0'}）　现货 ${String(vq.vixBaseDate || '').slice(5)} 收盘 ${vq.vixBaseClose != null ? fmtPrice(vq.vixBaseClose) : '--'}`
+      : `<b>${vq.vixBaseDate || '最新交易日'}</b>　${highLine}收盘 ${fmtPrice(vixyPrice)}（${fmtPct(vixyChg)}）`;
     return `
       <div class="vix-alert-detail">
-        <div><b>${vq.vixBaseDate || '最新交易日'}</b>　${highLine}${vq.vixSource === 'futures-est' ? '期货' : '收盘'} ${fmtPrice(vixyPrice)}（${fmtPct(vixyChg)}）${vq.vixSource === 'futures-est' && vq.vixBaseClose != null ? `　现货收盘 ${fmtPrice(vq.vixBaseClose)}` : ''}</div>
+        <div>${futLine}</div>
         <div>${standLine}</div>
         ${compLine ? `<div>${compLine}</div>` : ''}
         <div>${qqqLine}</div>
@@ -2983,7 +3002,7 @@ function vixyBarHtml(vixyPrice, vixyChg, vixySignal, qqqChg, fxChg, opts = {}) {
       ${flagHtml}
       <div class="vixy-row">
         <span class="vixy-label"${labelAttr}>VIX 恐慌指数</span>
-        <span class="vixy-price">${priceTxt}</span>${srcTag}
+        <span class="vixy-price">${priceTxt}</span>${srcTag}${eqTag}
         <span class="vixy-chg ${chgCls}">${chgTxt}</span>
         <span class="vixy-signal ${vixySignal.cls}">${vixySignal.text}</span>
       </div>
@@ -3058,14 +3077,17 @@ function vixBarHtml() {
   const vq = map['VIX'];
   const price = effectivePrice(vq);
   const chg = vq ? effectiveChange(vq) : null;
-  const signal = price >= 40 ? { text: '重仓买入', cls: 'signal-heavy' }
-               : price >= 35 ? { text: '真正加仓', cls: 'signal-heavy' }
-               : price >= 30 ? { text: '加仓', cls: 'signal-heavy' }
-               : price >= 25 ? { text: '准备加仓', cls: 'signal-buy' }
-               : price >= 20 ? { text: '注意', cls: 'signal-watch' }
+  // 夜盘展示的是 VIX 期货价，但分级阈值是照「VIX 指数」回测的，
+  // 所以判级用指数等效值（期货 − 基差），避免基差把「正常」提前喊成「注意」。
+  const judge = Number.isFinite(vq?.vixIndexEquiv) ? vq.vixIndexEquiv : price;
+  const signal = judge >= 40 ? { text: '重仓买入', cls: 'signal-heavy' }
+               : judge >= 35 ? { text: '真正加仓', cls: 'signal-heavy' }
+               : judge >= 30 ? { text: '加仓', cls: 'signal-heavy' }
+               : judge >= 25 ? { text: '准备加仓', cls: 'signal-buy' }
+               : judge >= 20 ? { text: '注意', cls: 'signal-watch' }
                : chg >= 10   ? { text: '恐慌提升', cls: 'signal-panic' }
                : { text: '正常', cls: 'signal-normal' };
-  return vixyBarHtml(price, chg, signal, 0, 0, { vixQuote: vq || {} });
+  return vixyBarHtml(price, chg, signal, 0, 0, { vixQuote: vq || {}, judgePrice: judge });
 }
 
 // macd / 纳指科技 tab 走局部刷新不整页重建，这里单独把顶部 VIX 栏同步到最新
