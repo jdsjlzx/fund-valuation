@@ -1219,6 +1219,25 @@
       font-weight: 500;
     }
     .vixy-chg-link:active { opacity: 0.6; }
+    /* 25 档连续两日确认开关：极简胶囊，默认关 */
+    .vixy-confirm {
+      font-size: 9px;
+      line-height: 1.5;
+      padding: 1px 4px;
+      border-radius: 3px;
+      border: 1px solid var(--border-header);
+      color: var(--text-muted);
+      background: transparent;
+      cursor: pointer;
+      white-space: nowrap;
+      flex-shrink: 0;
+      font-weight: 500;
+    }
+    .vixy-confirm.on {
+      color: #e0a030;
+      border-color: rgba(224,160,48,0.55);
+      background: rgba(224,160,48,0.12);
+    }
 
     /* ── 历史涨跌幅视图 ── */
     .history-date-range {
@@ -2291,6 +2310,8 @@ function marketTag(m) {
 let FUNDS = [];          // [{ name, code, reportDate, totalCount, holdings:[{s,w,name_cn,market}], usCoveredWeight }]
 let LAST_MAP = {};       // symbol → quote
 let LAST_STALE = false;
+// 25 档「连续两日确认」开关：默认关闭（即时触发），用户可手动打开并持久化
+let VIX_TWO_DAY_CONFIRM = (() => { try { return localStorage.getItem('vixTwoDayConfirm') === '1'; } catch (e) { return false; } })();
 const ETF_MARKET_MOTION = {};
 let timer = null;
 let expanded = false;
@@ -2905,7 +2926,14 @@ function vixyBarHtml(vixyPrice, vixyChg, vixySignal, qqqChg, fxChg, opts = {}) {
   const priceTxt = `${approx}${fmtPrice(vixyPrice)}`;
   const chgTxt = fmtPct(vixyChg);
   // 判级用的点位：夜盘为指数等效（期货 − 基差），其余时段等于展示价
-  const lv = Number.isFinite(opts.judgePrice) ? opts.judgePrice : vixyPrice;
+  const rawLv = Number.isFinite(opts.judgePrice) ? opts.judgePrice : vixyPrice;
+  const prevClose = Number.isFinite(vq.vixPrevClose) ? vq.vixPrevClose : null;
+  // 可选开关：25–30 档需「当前值 + 上一交易日收盘」连续两日 ≥25。
+  // 30 以上不拦截（强信号不等确认）；上一日收盘未知时不拦截（避免漏报）。
+  const confirmHold = VIX_TWO_DAY_CONFIRM && rawLv >= 25 && rawLv < 30
+    && prevClose != null && prevClose < 25;
+  const lv = confirmHold ? Math.min(rawLv, 24.99) : rawLv;
+  const confirmHtml = `<span class="vixy-confirm ${VIX_TWO_DAY_CONFIRM ? 'on' : ''}" onclick="toggleVixTwoDay(event)" title="连续两日确认：开启后，VIX 25–30 档需当前值与上一交易日收盘均 ≥25 才提示准备加仓；30 以上不受影响。点击切换（当前：${VIX_TWO_DAY_CONFIRM ? '开' : '关'}）">2日${VIX_TWO_DAY_CONFIRM ? '✓' : '○'}</span>`;
   // 夜盘额外把「指数等效」标出来，让徽章和数字自洽
   const eqTag = (vqSrc === 'futures-est' && Number.isFinite(vq.vixIndexEquiv))
     ? `<span class="vixy-eq" title="指数等效 = 期货 ${vq.vixFutPrice != null ? fmtPrice(vq.vixFutPrice) : ''} − 基差 ${vq.vixBasis != null ? fmtPrice(vq.vixBasis) : ''}；现货指数 ${vq.vixBaseDate || ''} 收盘 ${vq.vixBaseClose != null ? fmtPrice(vq.vixBaseClose) : '--'}。分级阈值按此等效值判断">等效 ${fmtPrice(vq.vixIndexEquiv)}</span>`
@@ -2934,6 +2962,7 @@ function vixyBarHtml(vixyPrice, vixyChg, vixySignal, qqqChg, fxChg, opts = {}) {
         <span class="vixy-chg ${chgCls}">${chgTxt}</span>
         <span class="vixy-signal ${vixySignal.cls}">${vixySignal.text}</span>
         ${showChgLink ? `<span class="vixy-chg-link" onclick="go('#/history')">涨跌幅统计</span>` : ''}
+        ${confirmHtml}
       </div>
     </div>`;
 
@@ -2952,7 +2981,10 @@ function vixyBarHtml(vixyPrice, vixyChg, vixySignal, qqqChg, fxChg, opts = {}) {
   } else if (lv >= 25) {
     alertCls = 'alert-buy'; amount = '¥2,000'; actionLabel = '预备资金：'; tip = 'VIX 25–30，恐慌升温，准备小额加仓、资金待命';
   } else {
-    alertCls = 'alert-watch'; amount = '¥1,000'; actionLabel = '观察资金：'; tip = 'VIX ≥ 20，波动抬头，注意风险，暂不急于加仓';
+    alertCls = 'alert-watch'; amount = '¥1,000'; actionLabel = '观察资金：';
+    tip = confirmHold
+      ? `VIX ${fmtPrice(rawLv)}，但上一交易日收盘 ${fmtPrice(prevClose)} < 25，连续两日确认未满足，暂按观察`
+      : 'VIX ≥ 20，波动抬头，注意风险，暂不急于加仓';
   }
 
   // 25+ 显示醒目闪条：25–30 橙色「小额分批」，30+ 红色「加仓/真正加仓/重仓/满仓」
@@ -3005,6 +3037,7 @@ function vixyBarHtml(vixyPrice, vixyChg, vixySignal, qqqChg, fxChg, opts = {}) {
         <span class="vixy-price">${priceTxt}</span>${srcTag}${eqTag}
         <span class="vixy-chg ${chgCls}">${chgTxt}</span>
         <span class="vixy-signal ${vixySignal.cls}">${vixySignal.text}</span>
+        ${confirmHtml}
       </div>
       <div class="vixy-action">
         <span class="alert-amount">${actionLabel}${amount}</span>
@@ -3071,6 +3104,14 @@ function maAlertSectionHtml() {
     </div>`;
 }
 
+// 25 档「连续两日确认」开关：默认即时触发，打开后 25–30 需连续两日 ≥25 才升档
+function toggleVixTwoDay(e) {
+  if (e) e.stopPropagation();
+  VIX_TWO_DAY_CONFIRM = !VIX_TWO_DAY_CONFIRM;
+  try { localStorage.setItem('vixTwoDayConfirm', VIX_TWO_DAY_CONFIRM ? '1' : '0'); } catch (err) {}
+  refreshVixBar();
+}
+
 // 三个 tab 共用的恐慌指数栏：紧跟 tabbar，位于每个视图最上方
 function vixBarHtml() {
   const map = LAST_MAP || {};
@@ -3080,11 +3121,15 @@ function vixBarHtml() {
   // 夜盘展示的是 VIX 期货价，但分级阈值是照「VIX 指数」回测的，
   // 所以判级用指数等效值（期货 − 基差），避免基差把「正常」提前喊成「注意」。
   const judge = Number.isFinite(vq?.vixIndexEquiv) ? vq.vixIndexEquiv : price;
-  const signal = judge >= 40 ? { text: '重仓买入', cls: 'signal-heavy' }
-               : judge >= 35 ? { text: '真正加仓', cls: 'signal-heavy' }
-               : judge >= 30 ? { text: '加仓', cls: 'signal-heavy' }
-               : judge >= 25 ? { text: '准备加仓', cls: 'signal-buy' }
-               : judge >= 20 ? { text: '注意', cls: 'signal-watch' }
+  const prevClose = Number.isFinite(vq?.vixPrevClose) ? vq.vixPrevClose : null;
+  // 25 档连续两日确认：上一交易日收盘 <25 时，本档先按 20–25「注意」显示。
+  const judgeForSignal = (VIX_TWO_DAY_CONFIRM && judge >= 25 && judge < 30
+    && prevClose != null && prevClose < 25) ? 24.99 : judge;
+  const signal = judgeForSignal >= 40 ? { text: '重仓买入', cls: 'signal-heavy' }
+               : judgeForSignal >= 35 ? { text: '真正加仓', cls: 'signal-heavy' }
+               : judgeForSignal >= 30 ? { text: '加仓', cls: 'signal-heavy' }
+               : judgeForSignal >= 25 ? { text: '准备加仓', cls: 'signal-buy' }
+               : judgeForSignal >= 20 ? { text: '注意', cls: 'signal-watch' }
                : chg >= 10   ? { text: '恐慌提升', cls: 'signal-panic' }
                : { text: '正常', cls: 'signal-normal' };
   return vixyBarHtml(price, chg, signal, 0, 0, { vixQuote: vq || {}, judgePrice: judge });

@@ -1407,6 +1407,12 @@ async function fetchVixQuote() {
     quote = vixQuote(fut.price, fut.prevSettle, { vixSource: 'futures' });
   }
 
+  // 供前端「25 档连续两日确认」开关使用：最近一个已收盘交易日的 VIX 收盘。
+  // 当前实时值/夜盘指数等效算第 1 天，这个收盘价算第 2 天。
+  if (quote && last) {
+    quote.vixPrevClose = +last.close.toFixed(2);
+    quote.vixPrevDate = last.date;
+  }
   if (quote) _vixQuoteCache = { ts: Date.now(), data: quote };
   return quote;
 }
