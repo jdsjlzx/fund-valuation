@@ -4450,10 +4450,11 @@ function etfPremarketHtml() {
   const buyRows = (p.buy || []).map(b => {
     const hit = p.touched && p.touched[b.key];
     const cur = curPct != null && curPct <= b.pct;
-    const cls = hit ? 'good' : 'info';
+    const reanchor = p.gapReanchored && b.key === 'b1';
+    const cls = hit ? 'good' : reanchor ? 'warn' : 'info';
     const marker = hit ? '✓ ' : (cur ? '→ ' : '');
     return `<div class="etf-alert ${cls}">
-      <span class="etf-alert-title">${marker}${b.price.toFixed(3)}（${b.pct.toFixed(2)}%）· 参考 ${b.pos}% 日内资金</span>
+      <span class="etf-alert-title">${reanchor ? '★ ' : ''}${marker}${b.price.toFixed(3)}（${b.pct.toFixed(2)}%）· 参考 ${b.pos}% 日内资金${reanchor ? ' · 开盘即第一买点' : ''}</span>
       <span class="etf-alert-text">${escHtml(b.reason)}；触达后仍需止跌与总仓位风控确认。</span>
     </div>`;
   }).join('');
@@ -4497,7 +4498,19 @@ function etfPremarketHtml() {
     </div>
     ${etfPremarketHistoryHtml(p)}
     <div class="etf-premarket-sec">
-      <div class="etf-premarket-sec-title">低吸参考档位（触价不等于买入）</div>
+      <div class="etf-premarket-sec-title">低吸参考档位（触价不等于买入）${p.gapReanchored ? '<span class="etf-badge live">跳空已重锚</span>' : ''}</div>
+      ${p.chaseAlert ? `<div class="etf-alert warn">
+        <span class="etf-alert-title">追高提示 · 较日内低点 +${p.chaseAlert.reboundPct.toFixed(2)}%</span>
+        <span class="etf-alert-text">${escHtml(p.chaseAlert.text)}</span>
+      </div>` : ''}
+      ${p.gapScenario ? `<div class="etf-alert info">
+        <span class="etf-alert-title">盘前剧本一 · 不跳空</span>
+        <span class="etf-alert-text">第一档 ${p.gapScenario.regularFirstPrice.toFixed(3)}（${p.gapScenario.regularFirstPct.toFixed(2)}%）· 20% 资金。</span>
+      </div>
+      <div class="etf-alert ${p.expectOpenPct != null && p.expectOpenPct <= -1.5 ? 'warn' : 'info'}">
+        <span class="etf-alert-title">盘前剧本二 · 跳空低开（实际开盘 ≤ ${p.gapScenario.triggerPct.toFixed(2)}%）${p.gapScenario.estimated ? '<span class="sub">估算</span>' : ''}</span>
+        <span class="etf-alert-text">${escHtml(p.gapScenario.note)}</span>
+      </div>` : ''}
       ${buyRows}
     </div>
     <div class="etf-premarket-sec">

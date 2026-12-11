@@ -5599,6 +5599,41 @@ function buildPremarketPlan(ctx, lastPlan, opts = {}) {
     { key: 'b5', pct: +b5.toFixed(2), pos: scaledPos[4], reason: buyLabels[4] },
   ];
 
+  // ── 3b. 盘前双剧本（B）：跳空低开预案 ──
+  // 常规剧本第一档 = 预期开盘 - 0.4%，跳空日会被开盘价直接越过（虚设）。
+  // 盘前同时给出跳空剧本：第一档 = 预期开盘价本身，仓位 20% → 30%，
+  // 让开盘前就知道「若跳空，开盘价即第一买点」，不因档位没触发而追高。
+  // next 模式下历史「未消化行情」口径为空（美股已收盘、基准日是下一交易日），
+  // 此时用昨夜正规盘 + 盘外涨跌兜底估算，保证收盘后看到的「下个交易日计划」也有双剧本。
+  const gapUsPct = usPct != null ? usPct : (() => {
+    if (usRegPct != null) {
+      const pre = usPrePct != null ? usPrePct : 0;
+      return ((1 + usRegPct / 100) * (1 + pre / 100) - 1) * 100;
+    }
+    return mix(qqqPct, ixicPct);
+  })();
+  const gapExpectOpenPct = gapUsPct == null ? null : +clip(gapUsPct * BETA, -5, 5).toFixed(2);
+  const gapScenario = (mode === 'pre' || mode === 'next') && gapExpectOpenPct != null ? (() => {
+    // 触发线必须比常规第一档更深，否则「开盘跳过浅档」的前提不成立
+    const triggerPct = +Math.min(gapExpectOpenPct - 0.8, buy[0].pct - 0.1).toFixed(2);
+    // 示意价位取触发线与常规第一档中更深者再留 0.3% 缓冲
+    const firstPct = +clip(Math.min(triggerPct - 0.3, buy[0].pct - 0.3), -9, -0.3).toFixed(2);
+    return {
+      triggerPct,
+      firstPct,
+      firstPrice: +(P0 * (1 + firstPct / 100)).toFixed(3),
+      firstPos: 30,
+      regularFirstPct: buy[0].pct,
+      regularFirstPrice: +(P0 * (1 + buy[0].pct / 100)).toFixed(3),
+      estimated: usPct == null,
+      note: `${usPct == null ? '按昨夜美股涨跌估算（历史未消化口径不可用）' : '按未消化美股口径'}，预期开盘 ${gapExpectOpenPct.toFixed(2)}%。若实际开盘 ≤ ${triggerPct.toFixed(2)}%（低于常规第一档 ${buy[0].pct.toFixed(2)}%），常规第一档会被直接跳过；此时不按固定价位等回踩，而以实际开盘价为第一买点（按触发线约 ${firstPct.toFixed(2)}% / ${(P0 * (1 + firstPct / 100)).toFixed(3)}），日内资金 20% → 30%。`,
+    };
+  })() : null;
+
+  // 校准前的原始买档：判断「开盘是否已跳过浅档」必须用校准前的值，
+  // 否则开盘偏离校准会把 b1/b2 下移，导致跳空反而判定不成立。
+  const rawBuyPcts = buy.map(b => b.pct);
+
   const actualOpenPct = mode === 'live' && quote && quote.quoteDate === ctx.today && quote.open > 0
     ? (quote.open / P0 - 1) * 100 : null;
   const sellAnchorPct = actualOpenPct == null ? expectOpenPct : actualOpenPct;
@@ -5620,10 +5655,21 @@ function buildPremarketPlan(ctx, lastPlan, opts = {}) {
 
   const adjustments = (lastPlan && Array.isArray(lastPlan.adjustments)) ? [...lastPlan.adjustments] : [];
   const touched = (lastPlan && lastPlan.touched) ? { ...lastPlan.touched } : {};
+  // 触达记录提前到重锚逻辑之前，便于撤销「跳空越过的浅档」虚假触达
+  const touches = lastPlan && Array.isArray(lastPlan.touches) ? [...lastPlan.touches] : [];
+  // 重锚状态提前定义：锁定与开盘校准都要尊重已经重锚过的第一档，避免刷新后回退
+  const wasReanchored = !!(lastPlan && lastPlan.gapReanchored);
+  let gapReanchored = wasReanchored;
+  let gapOpenInfo = lastPlan && lastPlan.gapOpenInfo ? { ...lastPlan.gapOpenInfo } : null;
   if (mode === 'live' && lastPlan && Array.isArray(lastPlan.buy) && Array.isArray(lastPlan.sell)) {
     for (const b of buy) {
       const orig = lastPlan.buy.find(x => x.key === b.key);
       if (orig && touched[b.key]) b.pct = orig.pct;
+      if (wasReanchored && b.key === 'b1' && lastPlan.buy[0]) {
+        b.pct = lastPlan.buy[0].pct;
+        b.pos = lastPlan.buy[0].pos;
+        b.reason = lastPlan.buy[0].reason;
+      }
     }
     for (const s of sell) {
       const orig = lastPlan.sell.find(x => x.key === s.key);
@@ -5634,16 +5680,40 @@ function buildPremarketPlan(ctx, lastPlan, opts = {}) {
     const dev = actualOpenPct - expectOpenPct;
     if (Math.abs(dev) >= 1.5) {
       const shift = dev * 0.6;
-      for (const b of buy) if (!touched[b.key]) b.pct = Math.max(-10, Math.min(-0.3, +(b.pct + shift).toFixed(2)));
+      for (const b of buy) if (!touched[b.key] && !(gapReanchored && b.key === 'b1')) b.pct = Math.max(-10, Math.min(-0.3, +(b.pct + shift).toFixed(2)));
       if (!touched._openDevLogged) adjustments.push({ at: generatedAt, trigger: `开盘偏离 ${dev >= 0 ? '+' : ''}${dev.toFixed(2)}%`, delta: `未触达买档校准 ${shift >= 0 ? '+' : ''}${shift.toFixed(2)}%，卖档以实际开盘为基准` });
     }
     touched._openDevLogged = true;
   }
 
+  // ── 4b. 开盘即重锚（A）──
+  // 跳空日实际开盘 ≤ 第二档时，常规第一档从未成交却一直挂在上方，
+  // 盯着的浅档虚设 → 实际只能在反弹后买高。此处把第一档重锚为实际开盘价，
+  // 仓位 20% → 30%，并撤销被跳空越过的浅档「触达」标记（跳过不等于回踩成交）。
+  // gapReanchored 持久化在 plan 中，避免每次刷新反复挪档。
+  if (mode === 'live' && actualOpenPct != null && !gapReanchored && rawBuyPcts[1] != null && actualOpenPct <= rawBuyPcts[1]) {
+    const origFirst = rawBuyPcts[0];
+    const skipped = buy.filter((b, i) => rawBuyPcts[i] > actualOpenPct).map(b => b.key);
+    buy[0].pct = +clip(actualOpenPct, -10, -0.3).toFixed(2);
+    buy[0].pos = 30;
+    buy[0].reason = `开盘即第一买点（实际开盘 ${actualOpenPct.toFixed(2)}%，跳过原浅档 ${origFirst.toFixed(2)}%）`;
+    for (let i = 1; i < buy.length; i++) {
+      if (buy[i].pct > buy[i - 1].pct - 0.2) buy[i].pct = +(buy[i - 1].pct - 0.2).toFixed(2);
+    }
+    for (const key of skipped) {
+      delete touched[key];
+      const ti = touches.findIndex(e => e.key === key);
+      if (ti >= 0) touches.splice(ti, 1);
+    }
+    gapReanchored = true;
+    gapOpenInfo = { openPct: +actualOpenPct.toFixed(2), origFirstPct: origFirst, skipped, at: generatedAt };
+    adjustments.push({ at: generatedAt, trigger: `跳空开盘 ${actualOpenPct.toFixed(2)}%（越过第一档 ${origFirst.toFixed(2)}%）`, delta: `第一档重锚至开盘价、提至 30% 资金；撤销 ${skipped.join('/') || '浅档'} 的虚假触达` });
+    buyReasons.push(`跳空 ${actualOpenPct.toFixed(2)}% 越过第一档：按预案以开盘价 ${buy[0].pct.toFixed(2)}% 为第一买点（30% 资金）`);
+  }
+
   if (!touched.s2) sell[1].pct = +Math.max(sell[1].pct, sell[0].pct + 0.2).toFixed(2);
   if (!touched.s1 && touched.s2) sell[0].pct = +Math.min(sell[0].pct, sell[1].pct - 0.2).toFixed(2);
   stop.pricePct = +(buy[buy.length - 1].pct - 1).toFixed(2);
-  const touches = lastPlan && Array.isArray(lastPlan.touches) ? [...lastPlan.touches] : [];
   const quoteMinute = quote && (quote.quoteTime || '').slice(11, 16);
   const minuteTail = ctx.intraday && ctx.intraday.date === ctx.today && ctx.intraday.points[ctx.intraday.points.length - 1];
   const tradingNow = ctx.session && ctx.session.trading && quote.quoteDate === ctx.today && isEtfContinuousMinute(quoteMinute) && minuteTail
@@ -5659,6 +5729,34 @@ function buildPremarketPlan(ctx, lastPlan, opts = {}) {
           touches.push({ key: level.key, side, time, price: quote.price, target: +(P0 * (1 + level.pct / 100)).toFixed(3) });
           adjustments.push({ at: generatedAt, trigger: `${level.key.toUpperCase()} 档位触达`, delta: '锁定参考价位，不代表已成交' });
         }
+      }
+    }
+  }
+
+  // ── 6b. 追高警示（C）──
+  // 现价较日内低点反弹 >0.8% 且第一档仍在上方时，明确提示「现在买是追高」。
+  // 跳空重锚日第一档已改为开盘价，提示里用该价作为回踩目标，避免盯虚设浅档买高。
+  let chaseAlert = null;
+  if (mode === 'live' && tradingNow && quote && quote.price > 0 && P0 > 0) {
+    const dayLow = (() => {
+      const pts = ctx.intraday && ctx.intraday.points;
+      if (Array.isArray(pts) && pts.length) {
+        const p = pts.reduce((m, x) => (x.price > 0 && x.price < m.price) ? x : m, pts[0]);
+        return p && p.price > 0 ? p.price : null;
+      }
+      return (klineLast && klineLast.date === ctx.today && klineLast.low > 0) ? klineLast.low : null;
+    })();
+    const curNow = (quote.price / P0 - 1) * 100;
+    if (dayLow > 0) {
+      const rebound = curNow - (dayLow / P0 - 1) * 100;
+      if (rebound >= 0.8 && curNow > buy[0].pct) {
+        const waitPrice = +(P0 * (1 + buy[0].pct / 100)).toFixed(3);
+        chaseAlert = {
+          reboundPct: +rebound.toFixed(2),
+          lowPrice: +dayLow.toFixed(3),
+          waitPrice,
+          text: `${gapReanchored ? '跳空开盘已越过浅档' : '第一档尚未回踩'}：现价较日内低点 ${dayLow.toFixed(3)} 反弹 ${rebound.toFixed(2)}%，此时买入属于追高；等回踩第一档 ${waitPrice.toFixed(3)}（${buy[0].pct.toFixed(2)}%）附近再买，若必须建仓则不超过该档 ${buy[0].pos}% 资金上限且只做一批。`,
+        };
       }
     }
   }
@@ -5717,6 +5815,8 @@ function buildPremarketPlan(ctx, lastPlan, opts = {}) {
     buy: buy.map(b => ({ ...b, price: +(P0 * (1 + b.pct / 100)).toFixed(3) })),
     sell: sell.map(s => ({ ...s, price: +(P0 * (1 + s.pct / 100)).toFixed(3) })),
     stop, touched, touches, adjustments,
+    // 低吸档位三项优化：B 盘前双剧本 / A 开盘重锚 / C 追高警示
+    gapScenario, gapReanchored, gapOpenInfo, chaseAlert,
     signalEvents: lastPlan && lastPlan.signalEvents || [],
     held,
     historyReview,
