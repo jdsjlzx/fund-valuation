@@ -181,9 +181,11 @@ function toSinaId(symbol) {
   // 注：东财也有此指数(251.NDXTMC)，但其 push2 行情主机拒绝当前出口（TLS 握手后 Empty reply），
   // 服务端不可用；新浪 znb_ 实测可达且字段含日期时间。
   if (symbol === 'NDXTMC' || symbol === '^NDXTMC') return 'znb_NDXTMC';
-  // 亚洲指数：韩国 KOSPI 走 znb_ 通道；日经 225 走新浪 int_ 国际指数通道
+  // 亚洲指数：韩国 KOSPI 与日经 225 都走新浪 znb_ 全球指数通道。
+  // 日经原用 int_nikkei，但该通道自 2026-12-11 起冻结在 44946.64（-0.90%），
+  // 实测 znb_NKY 返回当日实时价与时间戳（与东财 100.N225 一致），故改之。
   if (symbol === 'KOSPI' || symbol === 'KS11' || symbol === '^KOSPI') return 'znb_KOSPI';
-  if (symbol === 'N225' || symbol === 'NKY' || symbol === '^N225') return 'int_nikkei';
+  if (symbol === 'N225' || symbol === 'NKY' || symbol === '^N225') return 'znb_NKY';
   // A-share: 6-digit numeric
   //   6xxxxx, 688xxx, 689xxx → 沪市
   //   0xxxxx, 1xxxxx, 3xxxxx → 深市 (含ETF 15xxxx)
@@ -1675,7 +1677,8 @@ function parseSinaResponse(text, requestedSymbols) {
       //  [0]名称 [1]最新 [2]涨跌额 [3]涨跌幅% [4][5]空
       //  [6]日期 [7]时间(北京时间，美股指数收盘=04:00) [8]今开 [9]昨收 [10]最高 [11]最低
       const upper = id.slice(4).toUpperCase();
-      const symbol = symMap.get(upper) || upper;
+      // 新浪日经代码是 NKY，前端统一用 N225：没有显式请求 NKY 时回落到 N225
+      const symbol = symMap.get(upper) || (upper === 'NKY' ? (symMap.get('N225') || 'N225') : upper);
       const price = parseFloat(fields[1]);
       if (isNaN(price) || price <= 0) continue;
       let chgPct = parseFloat(fields[3]);
@@ -3301,6 +3304,15 @@ function premiumZone(pct) {
   for (const z of PREMIUM_ZONES) if (pct < z.hi) return z;
   return PREMIUM_ZONES[PREMIUM_ZONES.length - 1];
 }
+// 开盘预估 β 随溢价浮动：溢价越高，场内价越贴近净值涨幅（资金追捧、跟随更紧），β 上调；
+// 低溢价(<18%)沿用历史保守 0.7。分档参考近2年相似样本开盘 beta（中位≈0.97），封顶 0.92 防高估。
+function openBetaByPremium(pct) {
+  if (pct == null || !isFinite(pct)) return { beta: 0.7, note: '溢价未知，β0.7' };
+  if (pct >= PREMIUM_DANGER) return { beta: 0.92, note: `极高溢价≥${PREMIUM_DANGER}%，β0.92` };
+  if (pct >= PREMIUM_WATCH)  return { beta: 0.85, note: `高溢价${PREMIUM_WATCH}~${PREMIUM_DANGER}%，β0.85` };
+  if (pct >= PREMIUM_BUY)    return { beta: 0.78, note: `中溢价${PREMIUM_BUY}~${PREMIUM_WATCH}%，β0.78` };
+  return { beta: 0.7, note: `低溢价<${PREMIUM_BUY}%，β0.7` };
+}
 // 把档位边界翻译成可直接挂单的价格（基于当前 IOPV）
 function premiumPriceLadder(iopv) {
   if (!(iopv > 0)) return null;
@@ -3783,27 +3795,40 @@ function buildEtfSignals(klines) {
 //  不再以 MACD 为唯一标准。依据 764 日回测结论（scripts/etf-indicator-study.js）：
 //  · 「不追高」过滤器（威廉%R≤-60 / 收盘<MA21 / 收盘<布林中轨，任一命中）显著改善买点质量
 //  输出按「连续同类型合并为段」，每段带证据列表与信号后 20 日涨跌
-function buildEtfCompositeSignals(klines, navMap, panic, usIdx) {
+// confirmClose（2026-12-18 新增）：盘中当日 K 线未收盘时的「确认价」=上一交易日收盘。
+//  背景：盘中冲高到 2.687 瞬间站上 MA21(2.686)，清单据此误报「重仓买入 85%」，
+//  而顶部建议仓位用实时价 2.683 < MA21 判 20%——同一根未收盘价的两个快照互相打架。
+//  修法：门控判定（MA21 / MACD / tier / 仓位）改用确认价算最后一根，
+//  等价于「今天没收盘就当它平盘」；展示价与图表点位仍用真实盘中价，不影响观感。
+function buildEtfCompositeSignals(klines, navMap, panic, usIdx, confirmClose = null) {
   const n = klines.length;
   if (n < 40) return { signals: [], stats: null, backtest: null };
-  const C = klines.map(k => k.close);
-  const highs = klines.map(k => k.high ?? k.close);
-  const lows = klines.map(k => k.low ?? k.close);
+  const C = klines.map(k => k.close);            // 展示口径：真实价（盘中=实时价）
+  const confirmIdx = (confirmClose != null && klines.length > 1) ? klines.length - 1 : -1;
+  const Gc = confirmIdx >= 0
+    ? klines.map((k, i) => i === confirmIdx ? confirmClose : k.close)   // 门控口径：当日未收盘用确认价
+    : C;
+  const gateKlines = confirmIdx >= 0
+    ? klines.map((k, i) => i === confirmIdx ? { ...k, close: confirmClose, high: confirmClose, low: confirmClose } : k)
+    : klines;
+  const highs = gateKlines.map(k => k.high ?? k.close);
+  const lows = gateKlines.map(k => k.low ?? k.close);
 
-  const willR = williamsRSeries(highs, lows, C, 14);
-  const boll = bollingerSeries(C, 20, 2);
-  const ma21 = movingAvgSeries(C, 21);
-  const ma30 = movingAvgSeries(C, 30);   // v8.1 清仓铁律：跌破 MA21+MA30 清仓、跌破 MA21+MA30+MA60 跑路
-  const ma60 = movingAvgSeries(C, 60);
-  const bars = calcMACD(klines, klines.length);
+  const willR = williamsRSeries(highs, lows, Gc, 14);
+  const boll = bollingerSeries(Gc, 20, 2);
+  const ma21 = movingAvgSeries(Gc, 21);
+  const ma30 = movingAvgSeries(Gc, 30);   // v8.1 清仓铁律：跌破 MA21+MA30 清仓、跌破 MA21+MA30+MA60 跑路
+  const ma60 = movingAvgSeries(Gc, 60);
+  const bars = calcMACD(gateKlines, gateKlines.length);
   const goldenCross = i => i > 0 && bars[i - 1] && bars[i - 1].dif < bars[i - 1].dea && bars[i].dif >= bars[i].dea;
   const deathCross = i => i > 0 && bars[i - 1] && bars[i - 1].dif > bars[i - 1].dea && bars[i].dif <= bars[i].dea;
   const premAt = i => {
     const v = navMap[klines[i].date];
-    return v > 0 ? C[i] / v * 100 - 100 : null;
+    return v > 0 ? C[i] / v * 100 - 100 : null;   // 溢价展示用真实价
   };
   // 段内建议仓位（复用仓位建议的逐日目标仓位；已含「美股趋势确认」门控）
-  const posSeries = buildEtfPositionSeries(klines, navMap, null, panic && panic.active, usIdx) || [];
+  // 关键：盘中传 gateKlines（当日那根=确认价），让 tier/target 不跟随盘中冲高误判
+  const posSeries = buildEtfPositionSeries(gateKlines, navMap, null, panic && panic.active, usIdx) || [];
   const posAt = i => (posSeries[i] && posSeries[i].target != null) ? posSeries[i].target : null;
 
   const META = {
@@ -3865,8 +3890,8 @@ function buildEtfCompositeSignals(klines, navMap, panic, usIdx) {
     const p = premAt(i);
     const premTxt = p == null ? '—' : p.toFixed(1) + '%';
     const fWill = willR[i] != null && willR[i] <= -60;
-    const fMa = ma21[i] != null && C[i] < ma21[i];
-    const fBoll = boll.mid[i] != null && C[i] < boll.mid[i];
+    const fMa = ma21[i] != null && Gc[i] < ma21[i];
+    const fBoll = boll.mid[i] != null && Gc[i] < boll.mid[i];
     const fHit = fWill || fMa || fBoll;
 
     let code = null, ev = [], tag = null;
@@ -3921,29 +3946,29 @@ function buildEtfCompositeSignals(klines, navMap, panic, usIdx) {
     if (!isPanic) {
       const gt = gtRow || {};
       const wHit = [];
-      const etfBelow = ma21[i] != null && C[i] < ma21[i];
+      const etfBelow = ma21[i] != null && Gc[i] < ma21[i];
       if (gt.etfRed === false) wHit.push('纳指科技 MACD 翻绿');
-      if (etfBelow) wHit.push(`纳指科技跌破 MA21（收 ${C[i].toFixed(3)} < ${ma21[i].toFixed(3)}）`);
+      if (etfBelow) wHit.push(`纳指科技跌破 MA21（收 ${Gc[i].toFixed(3)} < ${ma21[i].toFixed(3)}）`);
       if (gt.usRed === false) wHit.push('纳指100 MACD 翻绿');
       if (gt.usAbove === false) wHit.push(`纳指100 跌破 MA21（${gt.usClose} < ${gt.usMa21}）`);
       const histAt = j => (bars[j] && bars[j].dif != null && bars[j].dea != null) ? bars[j].dif - bars[j].dea : null;
       const h0 = histAt(i), h1 = histAt(i - 1), h2 = histAt(i - 2);
       const d0 = bars[i] ? bars[i].dif : null, d1 = bars[i - 1] ? bars[i - 1].dif : null;
       if (h0 != null && h1 != null && h2 != null && h0 > 0 && h0 < h1 && h1 < h2
-          && d0 != null && d1 != null && d0 < d1 && ma21[i] != null && C[i] >= ma21[i]) {
+          && d0 != null && d1 != null && d0 < d1 && ma21[i] != null && Gc[i] >= ma21[i]) {
         wHit.push('MACD 红柱连续 2 日缩短且 DIF 拐头（动能衰竭，尚未破位）');
       }
 
-      const etfBelow30 = ma30[i] != null && C[i] < ma30[i];
-      const etfBelow60 = ma60[i] != null && C[i] < ma60[i];
+      const etfBelow30 = ma30[i] != null && Gc[i] < ma30[i];
+      const etfBelow60 = ma60[i] != null && Gc[i] < ma60[i];
       const etfDbl = etfBelow && etfBelow30;
       const etfTpl = etfDbl && etfBelow60;
       const usDbl = gt.usAbove === false && gt.usBelow30 === true;
       const usTpl = usDbl && gt.usBelow60 === true;
       const clearHit = [];
-      if (etfBelow) clearHit.push(`纳指科技跌破 MA21（收 ${C[i].toFixed(3)} < ${ma21[i].toFixed(3)}）`);
-      if (etfBelow30) clearHit.push(`纳指科技跌破 MA30（收 ${C[i].toFixed(3)} < ${ma30[i].toFixed(3)}）`);
-      if (etfBelow60) clearHit.push(`纳指科技跌破 MA60（收 ${C[i].toFixed(3)} < ${ma60[i].toFixed(3)}）`);
+      if (etfBelow) clearHit.push(`纳指科技跌破 MA21（收 ${Gc[i].toFixed(3)} < ${ma21[i].toFixed(3)}）`);
+      if (etfBelow30) clearHit.push(`纳指科技跌破 MA30（收 ${Gc[i].toFixed(3)} < ${ma30[i].toFixed(3)}）`);
+      if (etfBelow60) clearHit.push(`纳指科技跌破 MA60（收 ${Gc[i].toFixed(3)} < ${ma60[i].toFixed(3)}）`);
       if (gt.usAbove === false) clearHit.push(`纳指100 跌破 MA21（${gt.usClose} < ${gt.usMa21}）`);
       if (gt.usBelow30 === true) clearHit.push(`纳指100 跌破 MA30（${gt.usClose}）`);
       if (gt.usBelow60 === true) clearHit.push(`纳指100 跌破 MA60（${gt.usClose}）`);
@@ -4419,7 +4444,11 @@ function buildEtfPanicSignal(klines, navMap, usIdx) {
 }
 
 // 生成逐日趋势状态（带滞回）与目标仓位；endIdx 为可选的实时覆盖点
-function buildEtfPositionSeries(klines, navMap, live, panicActive, usIdx) {
+// confirmClose（2026-12-18）：盘中「确认价」=上一交易日收盘。传入时，最后一根的
+//  MA21 / MACD / 门控 tier 判定用确认价（当它平盘），但展示 close / 溢价仍用实时价。
+// 修复：盘中冲高 2.687 站上 MA21(2.686) 会让 tier 瞬间变 heavy → 报「重仓 85%」，
+// 而确认价 2.631 < MA21 → 仍是 try（20%），与顶部口径一致、不再误导。
+function buildEtfPositionSeries(klines, navMap, live, panicActive, usIdx, confirmClose = null) {
   const rows = klines.map(k => ({ date: k.date, close: k.close }));
   if (live && live.price > 0) {
     const last = rows[rows.length - 1];
@@ -4428,10 +4457,14 @@ function buildEtfPositionSeries(klines, navMap, live, panicActive, usIdx) {
   }
   const n = rows.length;
   if (n < 70) return null;
-  const C = rows.map(r => r.close);
-  const ma21 = movingAvgSeries(C, 21);
-  const ma60 = movingAvgSeries(C, 60);
-  const bars = calcMACD(rows.map(r => ({ date: r.date, close: r.close })), n);
+  const C = rows.map(r => r.close);                 // 展示口径：实时价
+  // 门控口径：盘中最后一根用确认价抹平（等价于「今天还没收盘，按平盘处理」）
+  const Gc = (confirmClose != null && n > 1) ? C.map((v, i) => i === n - 1 ? confirmClose : v) : C;
+  const gateRows = (confirmClose != null && n > 1)
+    ? rows.map((r, i) => i === n - 1 ? { ...r, close: confirmClose } : r) : rows;
+  const ma21 = movingAvgSeries(Gc, 21);
+  const ma60 = movingAvgSeries(Gc, 60);
+  const bars = calcMACD(gateRows.map(r => ({ date: r.date, close: r.close })), n);
   const navKeys = Object.keys(navMap || {}).sort();
   let kp = 0;
   const fn = [];
@@ -4443,18 +4476,18 @@ function buildEtfPositionSeries(klines, navMap, live, panicActive, usIdx) {
   const out = [];
   // 美股趋势状态：逐日对齐（rows 含盘中实时那一行；按「美股日期 < 交易日」取最新一根收盘）
   const usTrend = buildUsTrendState(rows, usIdx);
-  // 重仓铁律：MACD + MA21 四档门控（heavy / watch / try / run）
-  const gates = buildHeavyGate(rows, usIdx);
+  // 重仓铁律：MACD + MA21 四档门控（heavy / watch / try / run）——用门控口径（盘中确认价）
+  const gates = buildHeavyGate(gateRows, usIdx);
   let below = 0, state = 'UP', bull = false;
   let panicOn = false, panicAdded = false, panicStartIdx = -1;
   for (let i = 0; i < n; i++) {
     if (ma21[i] == null) { out.push(null); continue; }
-    if (C[i] < ma21[i] * (1 - POS_MA_BUF)) below++; else below = 0;
+    if (Gc[i] < ma21[i] * (1 - POS_MA_BUF)) below++; else below = 0;
     if (state === 'UP' && below >= POS_BELOW_N) state = 'DOWN';
-    else if (state === 'DOWN' && C[i] > ma21[i] * (1 + POS_MA_BUF)) { state = 'UP'; below = 0; }
+    else if (state === 'DOWN' && Gc[i] > ma21[i] * (1 + POS_MA_BUF)) { state = 'UP'; below = 0; }
     const bar = bars[i] || {};
     bull = bar.dif != null && bar.dea != null && bar.dif > bar.dea;
-    const brokeMa60 = ma60[i] != null && C[i] < ma60[i];
+    const brokeMa60 = ma60[i] != null && Gc[i] < ma60[i];
     const p = live && i === n - 1 && live.premiumPct != null ? live.premiumPct : fn[i];
     const usRow = usTrend[i];
     const usOk = !usRow || usRow.ok;   // 美股中期趋势（MA50），仅用于展示，不再单独封顶
@@ -4474,7 +4507,7 @@ function buildEtfPositionSeries(klines, navMap, live, panicActive, usIdx) {
     const panic = !!(panicActive && panicActive.has(rows[i].date));
     if (panic) { if (!panicOn) { panicOn = true; panicAdded = false; panicStartIdx = i; } }
     else { panicOn = false; panicStartIdx = -1; }
-    if (panicOn && !panicAdded && C[i] > ma21[i]) panicAdded = true;
+    if (panicOn && !panicAdded && Gc[i] > ma21[i]) panicAdded = true;
     // 恐慌下限的「有效期」：11 次历史触发里，站上 MA21 快的（4 天、10 天、12 天）都是好底
     // （+8.8% / +6.2% / +8.4%），而 2026-01-21、2025-03-04 两次扛满 30 天都站不回 MA21，
     // 各亏 6.1% / 5.4%——那是下跌中继，不是恐慌底。所以：尚未回到重仓档（tier!=='heavy'）时，
@@ -4511,8 +4544,8 @@ function buildEtfPositionSeries(klines, navMap, live, panicActive, usIdx) {
   return out;
 }
 
-function buildEtfPositionPlan(klines, navMap, live, panic, usIdx) {
-  const series = buildEtfPositionSeries(klines, navMap, live, panic && panic.active, usIdx);
+function buildEtfPositionPlan(klines, navMap, live, panic, usIdx, confirmClose = null) {
+  const series = buildEtfPositionSeries(klines, navMap, live, panic && panic.active, usIdx, confirmClose);
   if (!series) return null;
   const last = series[series.length - 1];
   if (!last) return null;
@@ -5458,7 +5491,10 @@ function buildPremarketHistoryReview(klines, usIdx, qqqMovePct, beforeDate) {
 //   opts   = { qqqPct, ixicPct, debugTime }
 function buildPremarketPlan(ctx, lastPlan, opts = {}) {
   const { quote, ind, klineLast } = ctx;
-  const BETA = 0.7;
+  // 溢价感知 β：高溢价日场内价更贴近净值涨幅，β 上调（详见 openBetaByPremium）。
+  const premiumEarly = quote && isFinite(quote.premiumPct) ? quote.premiumPct : null;
+  const betaInfo = openBetaByPremium(premiumEarly);
+  const BETA = betaInfo.beta;
   const qqqPct = opts.qqqPct != null && isFinite(opts.qqqPct) ? opts.qqqPct : null;
   const ixicPct = opts.ixicPct != null && isFinite(opts.ixicPct) ? opts.ixicPct : null;
   const qqqRegPct = opts.qqqRegPct != null && isFinite(opts.qqqRegPct) ? opts.qqqRegPct : null;
@@ -5492,7 +5528,7 @@ function buildPremarketPlan(ctx, lastPlan, opts = {}) {
   const bollDnPct = toPct(ind && ind.bollDn);
   const high20Pct = toPct(ind && ind.high20);
   const low20Pct  = toPct(ind && ind.low20);
-  const premium   = quote && isFinite(quote.premiumPct) ? quote.premiumPct : null;
+  const premium   = premiumEarly;
   const zone      = premiumZone(premium);
 
   const clip = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -5776,7 +5812,7 @@ function buildPremarketPlan(ctx, lastPlan, opts = {}) {
       seg.push(`IXIC 昨日盘中 ${fmtPct(ixicRegPct)} / 今日盘前 ${fmtPct(ixicPrePct)}`);
     }
     logicParts.push(seg.join(' · '));
-    logicParts.push(`相对 ETF 基准日 ${anchorDate || '未知'} 尚未消化的美股累计 ${fmtPct(usPct)} × β${BETA} → 预期开盘 ${fmtPct(expectOpenPct)}`);
+    logicParts.push(`相对 ETF 基准日 ${anchorDate || '未知'} 尚未消化的美股累计 ${fmtPct(usPct)} × β${BETA} → 预期开盘 ${fmtPct(expectOpenPct)}（β按溢价浮动：${betaInfo.note}）`);
   } else if (qqqPct != null || ixicPct != null) {
     logicParts.push(`昨夜 QQQ ${fmtPct(qqqPct)} / IXIC ${fmtPct(ixicPct)} × β${BETA} → 预期开盘 ${fmtPct(expectOpenPct)}`);
   } else if (qqqRegPct != null || ixicRegPct != null) {
@@ -5798,6 +5834,8 @@ function buildPremarketPlan(ctx, lastPlan, opts = {}) {
     generatedAt,
     basePrevClose: +P0.toFixed(3),
     expectOpenPct: usPct == null ? null : +expectOpenPct.toFixed(2),
+    beta: BETA,
+    betaNote: betaInfo.note,
     inputs: {
       anchorDate, qqqUnpricedPct, ixicUnpricedPct, sellAnchorPct, sellAnchor,
       qqqPct: qqqPct != null ? +qqqPct.toFixed(2) : null,
@@ -6269,15 +6307,26 @@ async function getEtfMarketData() {
 
   // 多指标组合信号（买卖信号清单 v6）：溢价为主 + 威廉%R/MA21/布林/MACD 共振，
   // 且美股未确认止跌时不给「重仓买入/买入/试仓」，统一降级为「等美股确认」
+  // 盘中当日 K 线未收盘 → 用上一交易日收盘作「确认价」判门控（MA21/MACD/tier），
+  // 避免盘中冲高瞬间站上 MA21 误报「重仓 85%」；盘后当日已收盘则不启用。
+  // 展示价始终是真实实时价，只有门控判定用确认价。
+  const lastK = klines[klines.length - 1];
+  const prevK = klines[klines.length - 2];
+  const liveToday = clockTrading && quote && quote.quoteDate === todayStr
+    && lastK && lastK.date === todayStr;
+  const confirmClose = (liveToday && prevK && prevK.close > 0) ? prevK.close : null;
+
   let comboSignals = { signals: [], stats: null, backtest: null };
-  try { comboSignals = buildEtfCompositeSignals(klines, navMap, panicSignal, usIdx); } catch (e) { console.error('[etf-combo]', e.message); degraded.push('组合信号'); }
+  try {
+    comboSignals = buildEtfCompositeSignals(klines, navMap, panicSignal, usIdx, confirmClose);
+  } catch (e) { console.error('[etf-combo]', e.message); degraded.push('组合信号'); }
 
   // 仓位建议：趋势定方向、溢价定仓位、美股趋势定「低溢价能不能抬仓」（盘中用实时价与实时溢价覆盖）
   let positionPlan = null;
   try {
     positionPlan = buildEtfPositionPlan(klines, navMap, (quote && quote.price > 0) ? {
       price: quote.price, premiumPct: quote.premiumPct, iopv: quote.iopv, date: todayStr,
-    } : null, panicSignal, usIdx);
+    } : null, panicSignal, usIdx, confirmClose);
   } catch (e) { console.error('[etf-pos]', e.message); degraded.push('仓位计划'); }
 
   // 买点确认用指标（威廉%R / RSI / 布林带）；仅作买点过滤与展示，不生成卖出信号

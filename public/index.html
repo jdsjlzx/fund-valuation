@@ -3305,7 +3305,6 @@ async function loadEtfTrack() {
     etfCheckMa250();
     try { etfFadeCheck(); } catch (e) { console.error('etf fade check failed:', e); }   // 浮盈回吐：维护当日高点并（首次触发时）提醒
     etfGuardRender();     // 横幅挂在 #app 之外，任何页签常驻
-    etfTUpdate();
     updateDocTitle();
   } catch (e) {
     ETF_LOAD_ERR = e.message;
@@ -5602,14 +5601,6 @@ function renderEtfView() {
       <div class="etf-sec-title"><span>溢价档位 · 仅参考</span><span class="sub">不限制买卖或仓位</span></div>
       <div id="etf-zones">${etfPremiumZonesHtml()}</div>
     </div>
-    <div class="etf-section">
-      <div class="etf-sec-title"><span>已有底仓做T · 实际成交配对</span><span class="sub">固定20% · 先卖后接 · 不保证盈利</span></div>
-      <div id="etf-t-cycle">${etfTHtml()}</div>
-    </div>
-    <div class="etf-section">
-      <div class="etf-sec-title"><span>我的持仓</span><span class="sub">仅存本机浏览器</span></div>
-      <div id="etf-position">${etfPositionHtml()}</div>
-    </div>
     <div class="footer">数据来源：腾讯财经（行情/日K/分时）· 天天基金（净值）<br>10秒自动刷新 · 仅供研究参考，不构成投资建议</div>
   `;
   etfInitIntradayScroll();
@@ -5630,7 +5621,6 @@ function updateEtfLive() {
   set('etf-alerts', etfAlertsHtml());
   set('etf-intraday', etfIntradayHtml());
   etfInitIntradayScroll();
-  etfTUpdate();
   set('etf-macd', etfMacdHtml());         // 盘中最后一根柱会随实时价变化
   // 低频区块：innerHTML 未变化时 set() 自动跳过，不会打断折叠/图表交互状态
   set('etf-signals', etfSignalsSectionInner());
