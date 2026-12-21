@@ -4411,9 +4411,15 @@ function buildEtfPanicSignal(klines, navMap, usIdx) {
       cur = { date: r.date, score: r.score, px: r.close, hits: r.hits, level: r.level, resetFrom: prev };
     }
     if (on) {
-      cnt++; active.add(r.date);
+      cnt++;
       const exit = (r.ma21 != null && r.close > r.ma21 * PANIC_MA21_BAND) || cnt >= PANIC_HOLD_DAYS || (cost > 0 && r.close / cost - 1 >= PANIC_TAKE_PROFIT);
-      if (exit) { on = false; Object.assign(cur, { exitDate: r.date, exitPx: r.close, days: cnt, ret: +((r.close / cost - 1) * 100).toFixed(1) }); events.push(cur); cur = null; }
+      if (exit) {
+        // 退出当天不再算作窗口内：窗口已因反弹/满期结束，不能再套用
+        // 「超过 N 个交易日仍站不回 MA21」的撤回判定（2026-12-21 边界情况）。
+        on = false; Object.assign(cur, { exitDate: r.date, exitPx: r.close, days: cnt, ret: +((r.close / cost - 1) * 100).toFixed(1) }); events.push(cur); cur = null;
+      } else {
+        active.add(r.date);
+      }
     }
   }
   if (on && cur) { const lr = rows[rows.length - 1]; Object.assign(cur, { open: true, days: cnt, ret: +((lr.close / cost - 1) * 100).toFixed(1) }); events.push(cur); }
