@@ -1509,7 +1509,7 @@
     .etf-q-upd { margin-left: auto; display: inline-flex; align-items: center; }
     /* 挂单档位 · 实时提示（与脚本 scripts/etf-limit-order-advisor.js 同规则） */
     .etf-order-adv {
-      margin: 0 0 6px; padding: 6px 8px; border-radius: 7px;
+      margin: 0 0 5px; padding: 5px 8px; border-radius: 7px;
       border: 1px solid var(--border-badge); background: var(--etf-panel);
       font-size: 10px; color: var(--text-muted); font-variant-numeric: tabular-nums;
     }
@@ -1518,25 +1518,21 @@
     .etf-order-adv-ctrl { margin-left: auto; display: inline-flex; align-items: center; gap: 5px; font-weight: 400; font-size: 9.5px; }
     .etf-order-adv-ctrl a { color: var(--text-secondary); text-decoration: none; border: 1px solid var(--border-badge); border-radius: 6px; padding: 1px 5px; cursor: pointer; }
     .etf-order-adv-ctrl a.on { color: var(--text-primary); font-weight: 700; }
-    .etf-order-adv-base { margin-top: 4px; font-size: 9.5px; }
+    .etf-order-adv-base { margin-top: 2px; font-size: 9.5px; line-height: 1.4; }
     .etf-order-adv-base b { color: var(--text-primary); }
-    .etf-order-adv-table { width: 100%; border-collapse: collapse; margin-top: 4px; font-size: 10px; font-variant-numeric: tabular-nums; }
-    .etf-order-adv-table th, .etf-order-adv-table td { padding: 3px 6px; border-bottom: 1px solid var(--border-badge); text-align: right; white-space: nowrap; }
+    .etf-order-adv-base .sub { margin-left: 5px; color: var(--text-muted); font-size: 9.5px; }
+    .etf-order-adv-table { width: 100%; border-collapse: collapse; margin-top: 2px; font-size: 10px; font-variant-numeric: tabular-nums; }
+    .etf-order-adv-table th, .etf-order-adv-table td { padding: 2px 6px; border-bottom: 1px solid var(--border-badge); text-align: right; white-space: nowrap; }
     .etf-order-adv-table th { color: var(--text-muted); font-weight: 400; font-size: 9.5px; }
     .etf-order-adv-table th:first-child, .etf-order-adv-table td:first-child,
     .etf-order-adv-table th:last-child, .etf-order-adv-table td:last-child { text-align: left; }
     .etf-order-adv-table td b { color: var(--text-primary); }
     .etf-order-adv-table tr:last-child td { border-bottom: none; }
     .etf-order-adv-table tr.hit td:first-child { box-shadow: inset 2px 0 0 var(--up); font-weight: 700; color: var(--up); }
-    .etf-order-adv-proxy { margin-top: 6px; padding-top: 5px; border-top: 1px dashed var(--border-badge); }
-    .etf-order-adv-proxy-head { display: flex; flex-wrap: wrap; gap: 4px 8px; font-size: 9.5px; font-weight: 700; color: var(--text-secondary); }
-    .etf-order-adv-proxy-head .sub { font-weight: 400; color: var(--text-muted); }
-    .etf-order-adv-est { margin-top: 4px; font-size: 10px; color: var(--text-primary); }
-    .etf-order-adv-est .sub { margin-left: 6px; color: var(--text-muted); font-size: 9.5px; }
-    .etf-order-adv-act { margin-top: 3px; font-weight: 700; color: var(--text-primary); }
+    .etf-order-adv-act { margin-top: 2px; font-weight: 700; color: var(--text-primary); }
     .etf-order-adv-act.hit { color: var(--up); }
     .etf-order-adv-act.stop { color: var(--down); }
-    .etf-order-adv-reason { margin-top: 2px; line-height: 1.45; font-size: 9.5px; }
+    .etf-order-adv-reason { margin-top: 1px; line-height: 1.35; font-size: 9.5px; }
     .etf-badge {
       display: inline-flex; align-items: center; gap: 4px;
       padding: 1px 6px; border-radius: 9px;
@@ -4049,35 +4045,19 @@ function etfOrderAdvisorHtml() {
         <a href="javascript:void(0)" onclick="etfAdvToggleFirstDone()" class="${a.firstDone ? 'on' : ''}" title="第一笔成交后点此，切到第二笔判定">第一笔${a.firstDone ? '已成交 ✓' : '未成交'}</a>
       </span>
     </div>
-    <div class="etf-order-adv-base">基准 <b>${a.base.toFixed(3)}</b> · ${escHtml(a.baseLabel)}</div>
     ${a.openEstimate ? (() => {
       const e = a.openEstimate;
       const fp = v => v == null ? '—' : `${v >= 0 ? '+' : ''}${v.toFixed(2)}%`;
-      const scope = a.phase === 'halt' ? '停牌窗口实时 · 估算 10:30 复牌开盘'
-        : inSession ? '实时参考 · 估算复牌开盘'
-        : '最近收盘口径 · 次日参考';
-      const role = key => {
-        if (e.mode === 'lof_only_diverged') return key === 'lof' ? '主锚 100% · 分歧' : '分歧参考 · 不加权';
-        if (e.mode === 'lof_only') return key === 'lof' ? '主锚 100% · 日经暂缺' : '数据暂缺';
-        if (e.mode === 'nikkei_only') return key === 'lof' ? '数据暂缺' : '仅此参考 · 可靠性低';
-        return key === 'lof' ? '主锚 0.7' : '交叉验证 0.3';
-      };
-      return `<div class="etf-order-adv-proxy">
-        <div class="etf-order-adv-proxy-head">辅助判断 · 开盘估算 <span class="sub">${scope}</span></div>
-        <table class="etf-order-adv-table">
-          <thead><tr><th>参考标的</th><th>涨跌</th><th>作用</th></tr></thead>
-          <tbody>
-            <tr><td>海外科技LOF 501312</td><td class="${cls(e.lofPct)}">${fp(e.lofPct)}</td><td>${role('lof')}</td></tr>
-            <tr><td>日经ETF 513520</td><td class="${cls(e.nikkeiPct)}">${fp(e.nikkeiPct)}</td><td>${role('nikkei')}</td></tr>
-          </tbody>
-        </table>
-        <div class="etf-order-adv-est" title="${escHtml(e.note)}">
-          估算 159509 开盘 <b class="${cls(e.estPct)}">${fp(e.estPct)}</b> ≈ <b>${e.estPrice.toFixed(3)}</b>
-          <span class="sub">${e.diverged ? '两标的分歧 · 以 501312 为主' : '两标的同向加权'}</span>
-        </div>
-        ${e.verdict ? `<div class="etf-order-adv-reason">${escHtml(e.verdict)}</div>` : ''}
+      const scope = a.phase === 'halt' ? '10:30 复牌估算' : inSession ? '复牌估算' : '次日估算';
+      const shortVerdict = e.verdict ? e.verdict
+        .replace(/^估算开盘/, '')
+        .replace(/，限价单将按更低开盘价成交/, ' · 按更低开盘价成交')
+        .replace(/，第一笔限价可能不成交，不追价/, ' · 可能不成交，不追价') : '';
+      return `<div class="etf-order-adv-base" title="${escHtml(e.note)}">
+        基准 <b>${a.base.toFixed(3)}</b> · ${escHtml(a.baseLabel.replace('（下一交易日基准）', ''))}
+        <span class="sub">${scope} <b class="${cls(e.estPct)}">${fp(e.estPct)}</b> ≈ <b>${e.estPrice.toFixed(3)}</b>${e.diverged ? '（分歧·主锚）' : '（同向加权）'}${shortVerdict ? ' · ' + escHtml(shortVerdict) : ''}</span>
       </div>`;
-    })() : ''}
+    })() : `<div class="etf-order-adv-base">基准 <b>${a.base.toFixed(3)}</b> · ${escHtml(a.baseLabel)}</div>`}
     <table class="etf-order-adv-table">
       <thead><tr><th>档位</th><th>限价</th><th>涨跌</th><th>份数</th><th>说明</th></tr></thead>
       <tbody>${rows.map(r => `<tr class="${r.cls}">
