@@ -112,7 +112,7 @@ test('250日均线在图中显示独立虚线、基准与分钟数值，远离�
   const browser = vm.createContext({ ...tChartFixture, ETF_TRACK: { intraday: { date: '2026-11-05', points: rebound }, quote: { price: 2.931, prevClose: 2.98 },
     ind: { ma250: 2.94, ma250Date: '2026-11-04' } }, etfChartWidth: () => 360, escHtml: String,
     etfHeroHtml: () => '', etfSessionQuoteHtml: () => '', etfQuoteInlineHtml: () => '' });
-  vm.runInContext(['etfIntradayOffset', 'etfTIntradayHtml', 'etfTReferenceAt', 'etfIntradayHtml'].map(n => declaration(html, n)).join('\n'), browser);
+  vm.runInContext(['etfIntradayOffset', 'etfTIntradayHtml', 'etfTReferenceAt', 'etfIntradayHtml', 'etfOrderAdvisorHtml'].map(n => declaration(html, n)).join('\n'), browser);
   const rendered = browser.etfIntradayHtml();
   assert.match(rendered, /data-ma250-line|250日均线 2\.940|stroke-dasharray="8 4"/);
   assert.match(rendered, /基准 2026-11-04|<th>250日均线<\/th>|<td>2\.940<\/td>/);
@@ -467,7 +467,7 @@ test('分时图移除低吸高抛参考线和提示列，保留价格均价与�
   fixture.intraday.inactiveRange = '09:30–10:30';
   const result = context.buildEtfIntradaySignals(fixture);
   const browser = vm.createContext({ ...tChartFixture, ETF_TRACK: { ...fixture, intradaySignals: result }, etfChartWidth: () => 360, escHtml: String, etfHeroHtml: () => '', etfSessionQuoteHtml: () => '', etfMarketLinkHtml: () => '', etfQuoteInlineHtml: () => '' });
-  vm.runInContext([declaration(html, 'etfIntradayOffset'), declaration(html, 'etfChaseGateHtml'), declaration(html, 'etfTIntradayHtml'), declaration(html, 'etfTReferenceAt'), declaration(html, 'etfIntradayHtml')].join('\n'), browser);
+  vm.runInContext([declaration(html, 'etfIntradayOffset'), declaration(html, 'etfChaseGateHtml'), declaration(html, 'etfTIntradayHtml'), declaration(html, 'etfTReferenceAt'), declaration(html, 'etfIntradayHtml') + '\n' + declaration(html, 'etfOrderAdvisorHtml')].join('\n'), browser);
   const rendered = browser.etfIntradayHtml();
   assert.doesNotMatch(rendered, /低吸|高抛|买入价|挂单价|data-reference-zone|data-band-segment|data-intraday-guide/);
   assert.match(rendered, /<th>时间<\/th>/);
@@ -487,7 +487,7 @@ test('做T接回线不回填实卖前，部分接回按当时份额重算且明�
   const browser = vm.createContext({ ...tChartFixture, ETF_TRADES: [base, sale, partial], etfTMarket: () => m,
     ETF_TRACK: { ...fixture, intradaySignals: context.buildEtfIntradaySignals(fixture) },
     etfChartWidth: () => 360, escHtml: String, etfHeroHtml: () => '', etfSessionQuoteHtml: () => '', etfMarketLinkHtml: () => '', etfQuoteInlineHtml: () => '' });
-  vm.runInContext(['etfIntradayOffset', 'etfTIntradayHtml', 'etfTReferenceAt', 'etfIntradayHtml'].map(n => declaration(html, n)).join('\n'), browser);
+  vm.runInContext(['etfIntradayOffset', 'etfTIntradayHtml', 'etfTReferenceAt', 'etfIntradayHtml', 'etfOrderAdvisorHtml'].map(n => declaration(html, n)).join('\n'), browser);
   const state = EtfTStrategy.evaluate(browser.ETF_TRADES, m);
   assert.equal(browser.etfTReferenceAt(state, sale.date, '13:00'), null);
   assert.equal(browser.etfTReferenceAt(state, '2026-11-06', '13:01'), null);
@@ -637,7 +637,7 @@ test('午休缺失断开摆动点与连续窗口，缺均价仍可用开盘价�
   const fixture = input(points); fixture.session.trading = false;
   const result = context.buildEtfIntradaySignals(fixture);
   const browser = vm.createContext({ ...tChartFixture, ETF_TRACK: { ...fixture, intradaySignals: result }, etfChartWidth: () => 360, escHtml: String, etfHeroHtml: () => '', etfSessionQuoteHtml: () => '', etfMarketLinkHtml: () => '', etfQuoteInlineHtml: () => '' });
-  vm.runInContext([declaration(html, 'etfIntradayOffset'), declaration(html, 'etfChaseGateHtml'), declaration(html, 'etfTIntradayHtml'), declaration(html, 'etfTReferenceAt'), declaration(html, 'etfIntradayHtml')].join('\n'), browser);
+  vm.runInContext([declaration(html, 'etfIntradayOffset'), declaration(html, 'etfChaseGateHtml'), declaration(html, 'etfTIntradayHtml'), declaration(html, 'etfTReferenceAt'), declaration(html, 'etfIntradayHtml') + '\n' + declaration(html, 'etfOrderAdvisorHtml')].join('\n'), browser);
   const rendered = browser.etfIntradayHtml();
   assert.equal((rendered.match(/data-reference-zone="buy"/g) || []).length, 0);
   assert.equal((rendered.match(/data-reference-zone="sell"/g) || []).length, 0);
@@ -699,7 +699,7 @@ test('图表不显示低吸高抛及观察标记，仅保留风险减仓标记',
   const browser = vm.createContext({ ...tChartFixture, ETF_TRACK: { intraday: { points: [point('13:00', 2.94), point('13:01', 2.92)] }, quote: { prevClose: 2.98 },
     intradaySignals: { events: [{ time: '13:00', price: 2.94, side: 'watch', title: '观察' }, { time: '13:01', price: 2.92, side: 'buy', title: '买入候选' }, { time: '13:01', price: 2.92, side: 'sell', title: '减仓候选' }, { time: '13:00', price: 2.94, side: 'sell', risk: 'weak', title: '风险减仓' }] } },
     etfChartWidth: () => 360, escHtml: String, etfHeroHtml: () => '', etfSessionQuoteHtml: () => '', etfMarketLinkHtml: () => '', etfQuoteInlineHtml: () => '' });
-  vm.runInContext([declaration(html, 'etfIntradayOffset'), declaration(html, 'etfChaseGateHtml'), declaration(html, 'etfTIntradayHtml'), declaration(html, 'etfTReferenceAt'), declaration(html, 'etfIntradayHtml')].join('\n'), browser);
+  vm.runInContext([declaration(html, 'etfIntradayOffset'), declaration(html, 'etfChaseGateHtml'), declaration(html, 'etfTIntradayHtml'), declaration(html, 'etfTReferenceAt'), declaration(html, 'etfIntradayHtml') + '\n' + declaration(html, 'etfOrderAdvisorHtml')].join('\n'), browser);
   const rendered = browser.etfIntradayHtml();
   assert.doesNotMatch(rendered, /低吸|高抛|买入候选|减仓候选|data-intraday-side="watch"|data-intraday-side="buy"|>观察<\/text>|data-etf-strength/);
   assert.match(rendered, />风险减 2.940<\/text>/);
@@ -745,7 +745,7 @@ test('全天缩放到一屏，保留分时交互，返回30分钟视窗恢复宽
   const browser = vm.createContext({ ...tChartFixture, ETF_INTRADAY_VIEW: { date: '2026-11-05', offset: 0, follow: true },
     ETF_TRACK: { intraday: { date: '2026-11-05', points: [point('10:31', 2.99), point('15:00', 2.92)] }, quote: {}, intradaySignals: { events: [] } },
     document: { getElementById: () => el }, etfChartWidth: () => 360, escHtml: String, etfHeroHtml: () => '', etfSessionQuoteHtml: () => '', etfMarketLinkHtml: () => '', etfQuoteInlineHtml: () => '' });
-  vm.runInContext(['etfIntradayOffset', 'etfIntradayScroll', 'etfInitIntradayScroll', 'etfPanIntraday', 'etfChaseGateHtml', 'etfTIntradayHtml', 'etfTReferenceAt', 'etfIntradayHtml'].map(n => declaration(html, n)).join('\n'), browser);
+  vm.runInContext(['etfIntradayOffset', 'etfIntradayScroll', 'etfInitIntradayScroll', 'etfPanIntraday', 'etfChaseGateHtml', 'etfTIntradayHtml', 'etfTReferenceAt', 'etfIntradayHtml', 'etfOrderAdvisorHtml'].map(n => declaration(html, n)).join('\n'), browser);
   browser.etfPanIntraday('all');
   assert.equal(browser.ETF_INTRADAY_VIEW.all, true);
   assert.equal(el.scrollLeft, 0);
@@ -783,7 +783,7 @@ function soundBrowser(events) {
     etfAlertLogToday: () => '2026-11-05', etfSaveAlertLog: () => {}, nowStr: () => '13:04',
     etfToast: a => toasts.push(a), currentRoute: () => ({ view: 'qdii' }), window: { AudioContext }, document: { querySelectorAll: () => [] },
     localStorage: { setItem() {} }, renderEtfPosition() {} });
-  vm.runInContext(['effectiveChange', 'etfAlertsActive', 'etfRecordAlert', 'etfCurrentTradeSignal', 'etfIsTradePoint', 'etfTradePointActive', 'processEtfAlerts', 'etfBeep', 'etfToggleSound'].map(n => declaration(html, n)).join('\n'), browser);
+  vm.runInContext(['isWeekendClosed', 'effectiveChange', 'etfAlertsActive', 'etfRecordAlert', 'etfCurrentTradeSignal', 'etfIsTradePoint', 'etfTradePointActive', 'processEtfAlerts', 'etfBeep', 'etfToggleSound'].map(n => declaration(html, n)).join('\n'), browser);
   return { browser, tones, toasts };
 }
 
@@ -898,7 +898,7 @@ test('分时行情头展示现价涨跌幅溢价和指数，不展示ETF名称�
     LAST_STALE: false,
     LAST_MAP: { SSE: { regularMarketChangePercent: 1.23, tradingToday: false }, QQQ: { regularMarketChangePercent: -0.54, marketState: 'PRE' } },
     escHtml: String, etfMarketMotionBadgeHtml: () => '', cls: () => 'down', fmtPct: v => v == null ? '--' : v.toFixed(2) + '%' });
-  vm.runInContext(['effectiveChange', 'etfHeroHtml', 'etfSessionQuoteHtml'].map(n => declaration(html, n)).join('\n'), browser);
+  vm.runInContext(['isWeekendClosed', 'effectiveChange', 'etfHeroHtml', 'etfSessionQuoteHtml'].map(n => declaration(html, n)).join('\n'), browser);
   const rendered = browser.etfHeroHtml() + browser.etfSessionQuoteHtml();
   assert.doesNotMatch(browser.etfHeroHtml(), /etf-hero-price|溢价/);
   assert.match(browser.etfSessionQuoteHtml(), /etf-hero-price/);
@@ -925,7 +925,7 @@ test('分时行情头展示现价涨跌幅溢价和指数，不展示ETF名称�
 test('分时数据缺失时仍保留行情头，独立顶部行情区域不再渲染或刷新', () => {
   const browser = vm.createContext({ ...tChartFixture, ETF_TRACK: { quote: { price: 2.921 } },
     etfHeroHtml: time => `<div class="etf-hero">${time}</div>`, etfSessionQuoteHtml: () => '<div class="etf-session-quote"></div>', escHtml: String, etfQuoteInlineHtml: () => '' });
-  vm.runInContext([declaration(html, 'etfChaseGateHtml'), declaration(html, 'etfTIntradayHtml'), declaration(html, 'etfTReferenceAt'), declaration(html, 'etfIntradayHtml')].join('\n'), browser);
+  vm.runInContext([declaration(html, 'etfChaseGateHtml'), declaration(html, 'etfTIntradayHtml'), declaration(html, 'etfTReferenceAt'), declaration(html, 'etfIntradayHtml') + '\n' + declaration(html, 'etfOrderAdvisorHtml')].join('\n'), browser);
   assert.match(browser.etfIntradayHtml(), /etf-hero/);
   assert.match(browser.etfIntradayHtml(), /分时数据不可用/);
   assert.doesNotMatch(declaration(html, 'renderEtfView'), /id="etf-hero"/);
@@ -964,7 +964,7 @@ test('上证引用走沪市指数行情并使用中国市场收盘缓存', () =>
 function motionBrowser() {
   const browser = vm.createContext({ Date: class extends Date { static now() { return Date.parse('2026-11-05T05:04:00Z'); } },
     ETF_MARKET_MOTION: {}, LAST_MAP: {}, LAST_STALE: false, ETF_TRACK: null, ETF_LOAD_ERR: null, escHtml: String });
-  vm.runInContext(['effectiveChange', 'etfDetectMarketMotion', 'etfSampleMarketMotion', 'etfMarketMotion', 'etfMarketMotionBadgeHtml', 'etfAlertsActive', 'etfCurrentTradeSignal', 'etfTitleStatus', 'etfMarketLinkHtml'].map(n => declaration(html, n)).join('\n'), browser);
+  vm.runInContext(['isWeekendClosed', 'effectiveChange', 'etfDetectMarketMotion', 'etfSampleMarketMotion', 'etfMarketMotion', 'etfMarketMotionBadgeHtml', 'etfAlertsActive', 'etfCurrentTradeSignal', 'etfTitleStatus', 'etfMarketLinkHtml'].map(n => declaration(html, n)).join('\n'), browser);
   return browser;
 }
 const motionStart = Date.parse('2026-11-05T05:00:00Z');

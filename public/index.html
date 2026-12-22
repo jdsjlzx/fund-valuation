@@ -1507,6 +1507,36 @@
     .etf-quote-inline i { font-style: normal; margin-right: 3px; }
     .etf-quote-inline b { font-weight: 700; color: var(--text-primary); }
     .etf-q-upd { margin-left: auto; display: inline-flex; align-items: center; }
+    /* 挂单档位 · 实时提示（与脚本 scripts/etf-limit-order-advisor.js 同规则） */
+    .etf-order-adv {
+      margin: 0 0 6px; padding: 6px 8px; border-radius: 7px;
+      border: 1px solid var(--border-badge); background: var(--etf-panel);
+      font-size: 10px; color: var(--text-muted); font-variant-numeric: tabular-nums;
+    }
+    .etf-order-adv-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-weight: 700; color: var(--text-primary); }
+    .etf-order-adv-head .sub { font-weight: 400; color: var(--text-muted); font-size: 9.5px; }
+    .etf-order-adv-ctrl { margin-left: auto; display: inline-flex; align-items: center; gap: 5px; font-weight: 400; font-size: 9.5px; }
+    .etf-order-adv-ctrl a { color: var(--text-secondary); text-decoration: none; border: 1px solid var(--border-badge); border-radius: 6px; padding: 1px 5px; cursor: pointer; }
+    .etf-order-adv-ctrl a.on { color: var(--text-primary); font-weight: 700; }
+    .etf-order-adv-base { margin-top: 4px; font-size: 9.5px; }
+    .etf-order-adv-base b { color: var(--text-primary); }
+    .etf-order-adv-table { width: 100%; border-collapse: collapse; margin-top: 4px; font-size: 10px; font-variant-numeric: tabular-nums; }
+    .etf-order-adv-table th, .etf-order-adv-table td { padding: 3px 6px; border-bottom: 1px solid var(--border-badge); text-align: right; white-space: nowrap; }
+    .etf-order-adv-table th { color: var(--text-muted); font-weight: 400; font-size: 9.5px; }
+    .etf-order-adv-table th:first-child, .etf-order-adv-table td:first-child,
+    .etf-order-adv-table th:last-child, .etf-order-adv-table td:last-child { text-align: left; }
+    .etf-order-adv-table td b { color: var(--text-primary); }
+    .etf-order-adv-table tr:last-child td { border-bottom: none; }
+    .etf-order-adv-table tr.hit td:first-child { box-shadow: inset 2px 0 0 var(--up); font-weight: 700; color: var(--up); }
+    .etf-order-adv-proxy { margin-top: 6px; padding-top: 5px; border-top: 1px dashed var(--border-badge); }
+    .etf-order-adv-proxy-head { display: flex; flex-wrap: wrap; gap: 4px 8px; font-size: 9.5px; font-weight: 700; color: var(--text-secondary); }
+    .etf-order-adv-proxy-head .sub { font-weight: 400; color: var(--text-muted); }
+    .etf-order-adv-est { margin-top: 4px; font-size: 10px; color: var(--text-primary); }
+    .etf-order-adv-est .sub { margin-left: 6px; color: var(--text-muted); font-size: 9.5px; }
+    .etf-order-adv-act { margin-top: 3px; font-weight: 700; color: var(--text-primary); }
+    .etf-order-adv-act.hit { color: var(--up); }
+    .etf-order-adv-act.stop { color: var(--down); }
+    .etf-order-adv-reason { margin-top: 2px; line-height: 1.45; font-size: 9.5px; }
     .etf-badge {
       display: inline-flex; align-items: center; gap: 4px;
       padding: 1px 6px; border-radius: 9px;
@@ -1695,6 +1725,9 @@
     /* 破位后修复中：仓位仍是减仓档（run），但视觉上从"红色跑路"降为"琥珀修复" */
     .etf-pos-gate.run.repair { border-left-color: #d29922; }
     .etf-pos-gate.run.repair .etf-pos-gate-tag { color: #d29922; background: rgba(232,160,61,0.14); }
+    .etf-pos-mf-tag { font-size: 9.5px; font-weight: 700; padding: 1px 6px; border-radius: 5px; }
+    .etf-pos-mf-tag.on { color: #d29922; background: rgba(232,160,61,0.14); }
+    .etf-pos-mf-tag.off { color: #2ea043; background: rgba(46,160,67,0.14); }
     .etf-gate-item { white-space: nowrap; }
     .etf-gate-item.on b { color: #c93526; }
     .etf-gate-item.off { color: var(--text-muted); }
@@ -2409,6 +2442,8 @@ function effectiveChange(q, opts = {}) {
   //    陆续开盘并完成的当地 session；报价日期仍落在当前美东日内就显示实时/收盘最终涨跌，
   //    节假日或未进入当前美东日的新交易日时按 0。
   if (mode === '24h' && q.tradingToday === false && !quoteMatchesUSDate(q)) return 0;
+  // 周末休市：即使最近报价日恰好等于美东日期（周六凌晨美东仍是周五），也按 0
+  if (mode === '24h' && isWeekendClosed(q)) return 0;
   if (mode !== '24h' && q.tradingToday === false) return 0;
 
   // 现货指数报价（znb_ 通道，如 NDXTMC）：仅美股盘中存在实时变动，
@@ -2514,6 +2549,23 @@ function usETNow() {
 
 function quoteMatchesUSDate(q) {
   return !!(q && q.sessionDate && q.sessionDate === usETNow().date);
+}
+
+// 非美市场周末休市判定：行情源此刻给出的报价所属日落在周六/周日，或当地今天是周末。
+// 后端 withTradingDay 已打 localWeekend 标记；旧缓存无此字段时用 sessionDate 兜底判周六/周日。
+// 注意：不能用「sessionDate == 美东日期」判周末——周六凌晨美东仍是周五，
+// A股最近报价日是周五就会误判为"当日有交易"。
+function isWeekendClosed(q) {
+  if (!q) return false;
+  if (q.localWeekend != null) return q.localWeekend === true;
+  // 兜底：旧缓存无标记时，用当前时刻判断当地是否周末。
+  // 不能用 sessionDate 判——周末行情源返回的最近报价日仍是周五，看不出今天已休市。
+  // 仅当该市场今天确实没交易时才按周末处理，避免误伤周末有交易的美股。
+  if (q.tradingToday !== false) return false;
+  const now = Date.now();
+  const bjDay = new Date(now + 8 * 3600_000).getUTCDay();
+  const jpDay = new Date(now + 9 * 3600_000).getUTCDay();
+  return bjDay === 0 || bjDay === 6 || jpDay === 0 || jpDay === 6;
 }
 
 // 24h-view session label (美东时间)
@@ -3290,6 +3342,7 @@ async function loadEtfTrack() {
     const pos = etfPosition();
     const params = [];
     if (pos.shares > 0) { params.push(`cost=${pos.avgCost.toFixed(4)}`, `shares=${pos.shares}`); }
+    params.push(`advBudget=${etfAdvBudget()}`, `advFirstDone=${etfAdvFirstDone() ? 1 : 0}`);
     // QQQ/IXIC 的 regPct/prePct 拆分与累计口径复利已统一收敛到服务端：
     // 前端每轮先拉 /api/quotes（落服务端 quoteCache，TTL 4s），etf-track 后端兜底逻辑
     // 会从同一份 quoteCache 算出同构结果，这里不再重复传参（此前前后端各维护 ~60 行同构代码）。
@@ -3948,6 +4001,98 @@ function etfQuoteInlineHtml() {
     <span class="etf-q-upd">更新 ${nowStr()}<span class="${LAST_STALE ? 'dot' : 'dot live'}"></span></span></div>`;
 }
 
+// ── 挂单档位 · 实时提示（服务端返回 orderAdvisor，规则与命令行脚本同源） ──
+function etfAdvBudget() {
+  const list = [3000, 6000, 10000];
+  const v = Number(localStorage.getItem('etf_adv_budget'));
+  return list.includes(v) ? v : 6000;
+}
+function etfAdvFirstDone() {
+  let j = {};
+  try { j = JSON.parse(localStorage.getItem('etf_adv_first_done') || '{}'); } catch { j = {}; }
+  return j.date === new Date().toLocaleDateString('sv-SE') ? !!j.done : false;
+}
+function etfAdvSetBudget() {
+  const list = [3000, 6000, 10000];
+  const next = list[(list.indexOf(etfAdvBudget()) + 1) % list.length];
+  localStorage.setItem('etf_adv_budget', String(next));
+  loadEtfTrack();
+}
+function etfAdvToggleFirstDone() {
+  localStorage.setItem('etf_adv_first_done', JSON.stringify({
+    date: new Date().toLocaleDateString('sv-SE'), done: !etfAdvFirstDone(),
+  }));
+  loadEtfTrack();
+}
+function etfOrderAdvisorHtml() {
+  const a = ETF_TRACK && ETF_TRACK.orderAdvisor;
+  if (!a) return '';
+  const inSession = a.phase === 'trading' || a.phase === 'auction' || a.phase === 'halt';
+  const actCls = /停手/.test(a.action) ? 'stop' : a.orderPrice != null ? 'hit' : '';
+  const orderBudget = a.firstDone ? a.secondBudget : a.firstBudget;
+  const orderTxt = a.orderPrice != null
+    ? `限价 ${a.orderPrice.toFixed(3)} · ${a.qty} 份（≤ ${orderBudget} 元）` : '';
+  const pctOf = p => ((p / a.base - 1) * 100);
+  const fmtPctOf = p => { const v = pctOf(p); return `${v >= 0 ? '+' : ''}${v.toFixed(2)}%`; };
+  const qtyOf = (budget, p) => Math.floor(budget / p / 100) * 100;
+  const rows = [
+    { name: '第一档', p: a.p1, budget: a.firstBudget, note: a.firstDone ? '已成交' : '首笔限价', cls: a.orderPrice === a.p1 ? 'hit' : '' },
+    { name: '第二档', p: a.p2, budget: a.secondBudget, note: a.firstDone ? '当前档' : '确认后补', cls: a.orderPrice === a.p2 ? 'hit' : '' },
+    { name: '破位线', p: a.pb, budget: null, note: '放量跌破停手', cls: '' },
+  ];
+  return `<div class="etf-order-adv" id="etf-order-adv">
+    <div class="etf-order-adv-head">
+      <span>挂单档位 · 实时提示</span>
+      <span class="sub">${escHtml(a.phaseLabel)}${inSession ? '' : ' · 下个交易日预案'}</span>
+      <span class="etf-order-adv-ctrl">
+        <a href="javascript:void(0)" onclick="etfAdvSetBudget()" title="点击切换首批预算">预算 ${a.budget} 元 ⇄</a>
+        <a href="javascript:void(0)" onclick="etfAdvToggleFirstDone()" class="${a.firstDone ? 'on' : ''}" title="第一笔成交后点此，切到第二笔判定">第一笔${a.firstDone ? '已成交 ✓' : '未成交'}</a>
+      </span>
+    </div>
+    <div class="etf-order-adv-base">基准 <b>${a.base.toFixed(3)}</b> · ${escHtml(a.baseLabel)}</div>
+    ${a.openEstimate ? (() => {
+      const e = a.openEstimate;
+      const fp = v => v == null ? '—' : `${v >= 0 ? '+' : ''}${v.toFixed(2)}%`;
+      const scope = a.phase === 'halt' ? '停牌窗口实时 · 估算 10:30 复牌开盘'
+        : inSession ? '实时参考 · 估算复牌开盘'
+        : '最近收盘口径 · 次日参考';
+      const role = key => {
+        if (e.mode === 'lof_only_diverged') return key === 'lof' ? '主锚 100% · 分歧' : '分歧参考 · 不加权';
+        if (e.mode === 'lof_only') return key === 'lof' ? '主锚 100% · 日经暂缺' : '数据暂缺';
+        if (e.mode === 'nikkei_only') return key === 'lof' ? '数据暂缺' : '仅此参考 · 可靠性低';
+        return key === 'lof' ? '主锚 0.7' : '交叉验证 0.3';
+      };
+      return `<div class="etf-order-adv-proxy">
+        <div class="etf-order-adv-proxy-head">辅助判断 · 开盘估算 <span class="sub">${scope}</span></div>
+        <table class="etf-order-adv-table">
+          <thead><tr><th>参考标的</th><th>涨跌</th><th>作用</th></tr></thead>
+          <tbody>
+            <tr><td>海外科技LOF 501312</td><td class="${cls(e.lofPct)}">${fp(e.lofPct)}</td><td>${role('lof')}</td></tr>
+            <tr><td>日经ETF 513520</td><td class="${cls(e.nikkeiPct)}">${fp(e.nikkeiPct)}</td><td>${role('nikkei')}</td></tr>
+          </tbody>
+        </table>
+        <div class="etf-order-adv-est" title="${escHtml(e.note)}">
+          估算 159509 开盘 <b class="${cls(e.estPct)}">${fp(e.estPct)}</b> ≈ <b>${e.estPrice.toFixed(3)}</b>
+          <span class="sub">${e.diverged ? '两标的分歧 · 以 501312 为主' : '两标的同向加权'}</span>
+        </div>
+        ${e.verdict ? `<div class="etf-order-adv-reason">${escHtml(e.verdict)}</div>` : ''}
+      </div>`;
+    })() : ''}
+    <table class="etf-order-adv-table">
+      <thead><tr><th>档位</th><th>限价</th><th>涨跌</th><th>份数</th><th>说明</th></tr></thead>
+      <tbody>${rows.map(r => `<tr class="${r.cls}">
+        <td>${r.name}</td>
+        <td><b>${r.p.toFixed(3)}</b></td>
+        <td class="${cls(pctOf(r.p))}">${fmtPctOf(r.p)}</td>
+        <td>${r.budget != null ? `${qtyOf(r.budget, r.p)} 份` : '—'}</td>
+        <td>${escHtml(r.note)}</td>
+      </tr>`).join('')}</tbody>
+    </table>
+    <div class="etf-order-adv-act ${actCls}">▶ ${escHtml(a.action)}${orderTxt ? ` · ${orderTxt}` : ''}</div>
+    <div class="etf-order-adv-reason">${escHtml(a.reason)}</div>
+  </div>`;
+}
+
 // ── 今日操作建议 ──
 // 注：当前视图未接线（renderEtfView 不调用），但有 etf-chase.test.js 覆盖，
 // 保留备用；删除前先同步移除对应测试。
@@ -3996,6 +4141,10 @@ function etfPosAdviceHtml() {
     + ` · 最大回撤 <b>${esc(bt.maxDrawdownPct)}%</b>（买入持有同期 47.1% / -30.5%）` : '';
   // 重仓铁律（v7）：能不能重仓只看 MACD 翻红 + 站上 MA21，四条缺一不可
   const g = p.gate;
+  const mf = p.macroFreeze;
+  const mfTag = mf && mf.active && mf.frozen
+    ? `<span class="etf-pos-mf-tag on">宏观冻结中 · ${esc(mf.label)}前 ${mf.capPct}%</span>`
+    : (mf && mf.released ? `<span class="etf-pos-mf-tag off">${esc(mf.label)}已公布 · 宏观冻结解除 ✓</span>` : '');
   const mark = v => (v === true ? '✓' : (v === false ? '✗' : '—'));
   const item = (label, v, extra) => `<span class="etf-gate-item ${v === true ? 'on' : 'off'}">${esc(label)} <b>${mark(v)}</b>${extra ? ` <i>${esc(extra)}</i>` : ''}</span>`;
   const gateLine = g ? `
@@ -4018,6 +4167,7 @@ function etfPosAdviceHtml() {
           <span class="etf-pos-title">仓位建议</span>
           <span class="etf-pos-state">${esc(p.stateLabel)}${p.bull ? ' · MACD 多头' : ''}</span>
           <span class="etf-confirm-badge">${esc(p.action)}</span>
+          ${mfTag}
         </div>
         <div class="etf-pos-main">
           <div class="etf-pos-num">${posPct}<small>%</small></div>
@@ -4489,7 +4639,7 @@ function etfPremarketHtml() {
   const planBody = `
     <div class="etf-board-head">
       <span>参考计划详情</span>
-      <span class="sub">${modeBadge} 生成于 ${genStr}${p.expectOpenPct != null ? ` · 预期开盘 ${p.expectOpenPct >= 0 ? '+' : ''}${p.expectOpenPct.toFixed(2)}%` : ' · 开盘预测待有效美股输入'}</span>
+      <span class="sub">${modeBadge} 生成于 ${genStr}${p.expectOpenPct != null ? ` · 预期开盘 ${p.expectOpenPct >= 0 ? '+' : ''}${p.expectOpenPct.toFixed(2)}%` : (p.gapScenario && p.gapScenario.estimatedOpenPct != null ? ` · 估算开盘 ${p.gapScenario.estimatedOpenPct >= 0 ? '+' : ''}${p.gapScenario.estimatedOpenPct.toFixed(2)}%（非确定预测）` : ' · 开盘预测待有效美股输入')}</span>
     </div>
     <div class="etf-alert info">
       <span class="etf-alert-title">生成逻辑</span>
@@ -4503,11 +4653,11 @@ function etfPremarketHtml() {
         <span class="etf-alert-text">${escHtml(p.chaseAlert.text)}</span>
       </div>` : ''}
       ${p.gapScenario ? `<div class="etf-alert info">
-        <span class="etf-alert-title">盘前剧本一 · 不跳空</span>
+        <span class="etf-alert-title">剧本一 · 不跳空</span>
         <span class="etf-alert-text">第一档 ${p.gapScenario.regularFirstPrice.toFixed(3)}（${p.gapScenario.regularFirstPct.toFixed(2)}%）· 20% 资金。</span>
       </div>
       <div class="etf-alert ${p.expectOpenPct != null && p.expectOpenPct <= -1.5 ? 'warn' : 'info'}">
-        <span class="etf-alert-title">盘前剧本二 · 跳空低开（实际开盘 ≤ ${p.gapScenario.triggerPct.toFixed(2)}%）${p.gapScenario.estimated ? '<span class="sub">估算</span>' : ''}</span>
+        <span class="etf-alert-title">剧本二 · 跳空低开（实际开盘 ≤ ${p.gapScenario.triggerPct.toFixed(2)}%）${p.gapScenario.estimated ? '<span class="sub">估算</span>' : ''}</span>
         <span class="etf-alert-text">${escHtml(p.gapScenario.note)}</span>
       </div>` : ''}
       ${buyRows}
@@ -4704,7 +4854,7 @@ function etfIntradayHtml() {
   const ma250 = t && t.ind && t.ind.ma250;
   const hasMa250 = Number.isFinite(ma250) && ma250 > 0;
   const ma250Note = hasMa250 ? `<div class="etf-panic-note" data-ma250-reference>250日均线 <b>${ma250.toFixed(3)}</b>${q.price > 0 ? ` · ${q.price > ma250 ? '上方' : q.price < ma250 ? '下方' : '均线处'}` : ''} · 基准 ${escHtml(t.ind.ma250Date || '')}（250个已收盘交易日）</div>` : '<div class="etf-panic-note" data-ma250-reference>250日均线：数据不足，暂不提示穿越。</div>';
-  if (!d || !d.points || d.points.length < 2) return etfHeroHtml() + etfSessionQuoteHtml() + tHtml + ma250Note + `<div class="etf-empty">${escHtml(d && d.note || '分时数据不可用')}</div>` + etfQuoteInlineHtml();
+  if (!d || !d.points || d.points.length < 2) return etfOrderAdvisorHtml() + etfHeroHtml() + etfSessionQuoteHtml() + tHtml + ma250Note + `<div class="etf-empty">${escHtml(d && d.note || '分时数据不可用')}</div>` + etfQuoteInlineHtml();
   const pts = d.points;
   const prevClose = d.prevClose || q.prevClose || pts[0].price;
   const targetsAt = new Map(pts.map(p => [p.t, etfTReferenceAt(tState, d.date, p.t)]));
@@ -4827,6 +4977,7 @@ function etfIntradayHtml() {
   const minuteTable = `<details><summary class="etf-panic-note">查看分钟数据与风险信号（${pts.length} 点）</summary><div style="max-height:220px;overflow:auto"><table style="width:100%;font-size:10px"><thead><tr><th>时间</th><th>价格</th><th>均价</th><th>250日均线</th><th>费用后接回上限</th><th>风险信号</th></tr></thead><tbody>${pts.map(p => `<tr><td>${escHtml(p.t)}</td><td>${p.price.toFixed(3)}</td><td>${p.avg == null ? '—' : p.avg.toFixed(3)}</td><td>${hasMa250 ? ma250.toFixed(3) : '—'}</td><td>${targetsAt.get(p.t) ? targetsAt.get(p.t).target.toFixed(3) + ' / ' + targetsAt.get(p.t).shares + '份' : '—'}</td><td>${signalEvents.filter(e => e.time === p.t).map(e => '风险减仓 ' + e.price.toFixed(3)).join('；') || '—'}</td></tr>`).join('')}</tbody></table></div></details>`;
   const chgFromPrev = ((lastP / prevClose - 1) * 100);
   return `
+    ${etfOrderAdvisorHtml()}
     ${etfHeroHtml()}
     <div class="etf-chart-wrap">
     <div class="etf-intraday-nav">
@@ -5864,9 +6015,10 @@ function renderDetail(idx, mode) {
     const pv = isNav ? prevHoldingsMap[h.s] : null;
     const chg = isNav ? (pv?.chg ?? null) : (q ? effectiveChange(q, opts) : null);
     const approx = !!(mode === '24h' && q && q.marketState === 'OVERNIGHT' && q.overnightEstimated);
-    // 休市（节假日/周末）：该市场今日无交易，涨幅按 0 计，并标注出来避免误解；24h 视图按美东日期判定
-    const closed = !!(q && q.tradingToday === false && (mode !== '24h' || !quoteMatchesUSDate(q)));
-    const closedTip = closed ? `该市场今日休市，涨幅按 0 计（行情源最近报价日 ${q.sessionDate}）` : '';
+    // 休市（节假日/周末）：该市场今日无交易，涨幅按 0 计，并标注出来避免误解。
+    // 24h 视图除美东日期判定外，还要单独判周末（周六凌晨美东仍周五，报价日会与美东日期重合）
+    const closed = !!(q && (isWeekendClosed(q) || (q.tradingToday === false && (mode !== '24h' || !quoteMatchesUSDate(q)))));
+    const closedTip = closed ? `${isWeekendClosed(q) ? '周末休市' : '该市场今日休市'}，涨幅按 0 计（行情源最近报价日 ${q.sessionDate}）` : '';
     // 日韩股收盘估值按「昨日涨跌幅」计（QDII 净值 T+2 滞后，昨日行情尚未计入净值）
     const ydayTip = (mode !== '24h' && q && q.yesterdayChangePercent != null)
       ? `日韩股按昨日(${q.yesterdayDate})涨跌幅计：QDII净值T+2滞后，昨日行情尚未计入最新净值` : '';

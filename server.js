@@ -4,6 +4,7 @@ const https = require('https');
 const http = require('http');
 const path = require('path');
 const fs = require('fs');
+const orderAdvisor = require('./scripts/etf-limit-order-advisor');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -1563,10 +1564,17 @@ function withTradingDay(quote, marketKey, rawDate) {
   // 统一按当地时间标注实时交易状态（原先 JP/TW/HK/CN 硬编码 'REGULAR'，
   // 导致 24h 视图无法区分"开盘中实时价"与"收盘冻结价"）
   const ms = marketSessionState(marketKey);
+  // 当地此刻是周六/周日 → 周末休市。不能只看 sessionDate 是不是交易日：
+  // 周六凌晨美东仍是周五，A股最近报价日(周五)恰好等于美东日期，
+  // 仅靠「报价日期 == 美东日期」会把周五涨跌误判成"今日涨跌"。
+  const localDay = marketClock(tz).day;
+  const localDate = marketToday(tz);
   return {
     ...quote,
     sessionDate: key,
-    tradingToday: key === marketToday(tz),
+    tradingToday: key === localDate,
+    localDate,
+    localWeekend: localDay === 0 || localDay === 6,
     ...(ms ? { marketState: ms } : {}),
   };
 }
@@ -3431,6 +3439,31 @@ async function fetchTencentEtfQuote(symbol) {
   };
 }
 
+// 9:30 正常交易的辅助标的：用于估算 159509 在 10:30 复牌时的开盘涨跌幅
+// 501312 海外科技LOF 为主锚（溢价低、贴近纳指科技成分），513520 日经ETF 为交叉验证
+const ETF_OPEN_PROXIES = [
+  { key: 'lof', symbol: 'sh501312', name: '海外科技LOF 501312' },
+  { key: 'nikkei', symbol: 'sh513520', name: '日经ETF 513520' },
+];
+let ETF_OPEN_PROXY_CACHE = { ts: 0, data: null };
+async function fetchEtfOpenProxies() {
+  // 缓存与回退都必须校验 quoteDate 是北京时间当天，跨日后绝不沿用昨日涨跌幅
+  const today = bjDateStr();
+  const cached = ETF_OPEN_PROXY_CACHE.data;
+  if (cached && Date.now() - ETF_OPEN_PROXY_CACHE.ts < 12000
+      && Object.values(cached).some(q => q && q.quoteDate === today)) return cached;
+  const res = await Promise.allSettled(ETF_OPEN_PROXIES.map(p => fetchTencentEtfQuote(p.symbol)));
+  const out = {};
+  ETF_OPEN_PROXIES.forEach((p, i) => {
+    const r = res[i];
+    const fresh = r.status === 'fulfilled' && r.value && r.value.quoteDate === today ? r.value : null;
+    if (fresh) out[p.key] = { ...fresh, name: p.name };
+    else if (cached && cached[p.key] && cached[p.key].quoteDate === today) out[p.key] = cached[p.key];
+  });
+  ETF_OPEN_PROXY_CACHE = Object.keys(out).length ? { ts: Date.now(), data: out } : { ts: 0, data: null };
+  return Object.keys(out).length ? out : null;
+}
+
 // 天天基金单位净值历史 → { 'YYYY-MM-DD': nav }
 async function fetchEtfNavHistory(fundCode) {
   if (ETF_NAV_CACHE.data && Date.now() - ETF_NAV_CACHE.ts < ETF_NAV_TTL) return ETF_NAV_CACHE.data;
@@ -4205,6 +4238,73 @@ function buildUsTrendState(klines, usIdx) {
 const POS_TRY_CAP = 0.20;
 const POS_RUN_CAP = 0.10;
 const POS_MAX_NOT_HEAVY = 0.5;    // 「非重仓档一律 ≤50%」的硬红线
+
+// ── 宏观事件冻结门控（圣诞周核心 PCE）──────────────────────────────────
+// 纯技术面门控在 PCE 公布前可能给出 60%，但抬仓纪律要求「PCE 落地前冻结加仓」。
+// 作为 positionPlan 的后处理只压低「建议仓位」，不改技术面 gate 与历史回测序列；
+// 公布时间一过自动解除，恢复原规则。后续有新事件时只需在数组里追加一条。
+const MACRO_FREEZE_EVENTS = [
+  {
+    key: 'core-pce-2026-12-23',
+    label: '11月核心PCE',
+    publishAt: '2026-12-23T21:30:00+08:00', // 北京时间
+    capPct: 20,
+    checkpoints: 'PCE ≤3.3% / 10Y 美债 <4.8% / 1月加息概率不冲 90%',
+  },
+];
+function activeMacroFreeze(now = new Date()) {
+  for (const ev of MACRO_FREEZE_EVENTS) {
+    const pub = new Date(ev.publishAt);
+    if (Number.isFinite(pub.getTime()) && now.getTime() < pub.getTime()) return ev;
+  }
+  return null;
+}
+function applyMacroFreeze(plan, now = new Date()) {
+  if (!plan) return plan;
+  const ev = activeMacroFreeze(now);
+  const first = MACRO_FREEZE_EVENTS[0];
+  if (!ev) {
+    plan.macroFreeze = {
+      active: false, released: !!first, label: first ? first.label : null,
+      note: first ? `${first.label} 已公布，宏观冻结解除，按技术面与抬仓三条件重新评估。` : '',
+    };
+    return plan;
+  }
+  const pub = new Date(ev.publishAt);
+  const pubText = new Intl.DateTimeFormat('zh-CN', {
+    timeZone: 'Asia/Shanghai', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', hour12: false,
+  }).format(pub);
+  const origPct = plan.posPct;
+  const capPct = ev.capPct;
+  const frozen = origPct > capPct;
+  plan.macroFreeze = {
+    active: true, key: ev.key, label: ev.label, publishAt: ev.publishAt,
+    publishText: pubText, capPct, technicalPct: origPct, frozen, checkpoints: ev.checkpoints,
+  };
+  if (frozen) {
+    plan.posPct = capPct;
+    plan.target = capPct / 100;
+    plan.action = `${ev.label}前冻结 · ${capPct}%`;
+    plan.tone = 'warn';
+    plan.headline = `${ev.label}（${pubText} 公布）前冻结加仓：技术面虽已满足重仓条件（上限 ${origPct}%），`
+      + `但宏观窗口未落地，维持 ${capPct}% 试仓；数据公布后按抬仓三条件重新评估。`;
+    plan.entryNote = `若当前空仓：按 ${capPct}% 试仓档分批，等 ${ev.label} 落地与回踩确认，不一次打满；溢价仅供参考，不限制仓位。`;
+    plan.capNote = `宏观冻结：${ev.label} 公布前仓位上限 ${capPct}%（技术面上限 ${origPct}%）；`
+      + `${ev.checkpoints}；溢价仅参考，不限制仓位。`;
+    if (plan.gate) {
+      plan.gate.macroFrozen = true;
+      // 冻结时门控文案不能仍写「可以按趋势仓位上限分批加仓」，否则和 20% 冻结自相矛盾
+      if (plan.gate.note) {
+        plan.gate.note = plan.gate.note.replace(
+          '可以按趋势仓位上限分批加仓',
+          `宏观冻结：${ev.label}（${pubText} 公布）前不按趋势上限加仓，维持 ${capPct}% 试仓`
+        );
+      }
+    }
+  }
+  return plan;
+}
 function buildHeavyGate(rows, usIdx) {
   const n = rows.length;
   const out = new Array(n).fill(null);
@@ -5559,6 +5659,11 @@ function buildPremarketPlan(ctx, lastPlan, opts = {}) {
   const yOpenPct = hasYesterday ? (yO / yBase - 1) * 100 : null;
   const yHighPct = hasYesterday ? (yH / yBase - 1) * 100 : null;
   const yLowPct  = hasYesterday ? (yL / yBase - 1) * 100 : null;
+  // 低吸档位要的是「昨日开盘/最低相对计划基准 P0 的价格位置」，上面 y*Pct 是相对前日收盘，
+  // 只用于展示昨日自身涨跌。next 模式 P0=今日收盘，若仍用 yBase 口径，
+  // 「昨日开盘位」会被压成 -0.7%（实际昨开 2.722 对应基准 2.821 的 -3.51%）。
+  const yOpenLevelPct = hasYesterday && P0 > 0 ? (yO / P0 - 1) * 100 : null;
+  const yLowLevelPct  = hasYesterday && P0 > 0 ? (yL / P0 - 1) * 100 : null;
 
   // ── 3. 低吸买点（5 档，相对 P0 的跌幅，均为负数）──
   //  思路：前三档围绕预期开盘/昨日波段，后两档围绕历史相似跌幅里的深水区。
@@ -5569,10 +5674,10 @@ function buildPremarketPlan(ctx, lastPlan, opts = {}) {
   if (hasYesterday) {
     // b1: 预期开盘小幅回踩（轻仓试探）
     b1 = clip(expectOpenPct - 0.4, -9, -0.3);
-    // b2: 昨日开盘位（如果昨日开盘比 b1 浅，则取 b1 - 0.3 保证阶梯）
-    b2 = Math.max(Math.min(yOpenPct, b1 - 0.3), -9);
-    // b3: 昨日最低位（如果昨日最低比 b2 浅，则取 b2 - 0.3 保证阶梯）
-    b3 = Math.max(Math.min(yLowPct, b2 - 0.3), -9);
+    // b2: 昨日开盘位（按计划基准 P0 换算；若比 b1 浅则取 b1 - 0.3 保证阶梯）
+    b2 = Math.max(Math.min(yOpenLevelPct, b1 - 0.3), -9);
+    // b3: 昨日最低位（按计划基准 P0 换算；若比 b2 浅则取 b2 - 0.3 保证阶梯）
+    b3 = Math.max(Math.min(yLowLevelPct, b2 - 0.3), -9);
     b4 = b3 - 0.8;
     b5 = b4 - 0.8;
     // 大振幅日修正：昨日振幅 > 5% 说明处于恐慌/剧烈波动期，
@@ -5583,7 +5688,7 @@ function buildPremarketPlan(ctx, lastPlan, opts = {}) {
       buyReasons.push(`昨日振幅 ${yRange.toFixed(1)}%（>5%），b3 再压深 ${(yRange * 0.3).toFixed(2)}%`);
       b3 = Math.max(b3New, -9);
     }
-    buyReasons.push(`昨日 开${yOpenPct.toFixed(2)}% / 低${yLowPct.toFixed(2)}% / 高${yHighPct.toFixed(2)}% / 振幅${((yH - yL) / yO * 100).toFixed(1)}%`);
+    buyReasons.push(`昨日 开${yOpenPct.toFixed(2)}% / 低${yLowPct.toFixed(2)}% / 高${yHighPct.toFixed(2)}% / 振幅${((yH - yL) / yO * 100).toFixed(1)}%（相对前收；低吸档位按基准 ${P0.toFixed(3)} 换算）`);
   } else {
     b1 = usPct == null ? -1 : clip(expectOpenPct - 0.4, -9, -0.3);
     b2 = b1 - 1; b3 = b2 - 1.5; b4 = b3 - 1; b5 = b4 - 1;
@@ -5631,7 +5736,7 @@ function buildPremarketPlan(ctx, lastPlan, opts = {}) {
   const scaledPos = [20, 30, 50, 75, 100];
 
   const buyLabels = hasYesterday
-    ? [`预期开盘小幅回踩`, `昨日开盘位（${yOpenPct.toFixed(2)}%）`, `昨日最低（${yLowPct.toFixed(2)}%）`, '历史相似深水区', '极端恐慌预留']
+    ? [`预期开盘小幅回踩`, `昨日开盘位（${yOpenLevelPct.toFixed(2)}%）`, `昨日最低（${yLowLevelPct.toFixed(2)}%）`, '历史相似深水区', '极端恐慌预留']
     : ['固定档位（数据缺失）', '固定档位', '固定档位', '深水预留', '极端预留'];
   const buy = [
     { key: 'b1', pct: +b1.toFixed(2), pos: scaledPos[0], reason: buyLabels[0] },
@@ -5662,13 +5767,14 @@ function buildPremarketPlan(ctx, lastPlan, opts = {}) {
     const firstPct = +clip(Math.min(triggerPct - 0.3, buy[0].pct - 0.3), -9, -0.3).toFixed(2);
     return {
       triggerPct,
+      estimatedOpenPct: gapExpectOpenPct,
       firstPct,
       firstPrice: +(P0 * (1 + firstPct / 100)).toFixed(3),
       firstPos: 30,
       regularFirstPct: buy[0].pct,
       regularFirstPrice: +(P0 * (1 + buy[0].pct / 100)).toFixed(3),
       estimated: usPct == null,
-      note: `${usPct == null ? '按昨夜美股涨跌估算（历史未消化口径不可用）' : '按未消化美股口径'}，预期开盘 ${gapExpectOpenPct.toFixed(2)}%。若实际开盘 ≤ ${triggerPct.toFixed(2)}%（低于常规第一档 ${buy[0].pct.toFixed(2)}%），常规第一档会被直接跳过；此时不按固定价位等回踩，而以实际开盘价为第一买点（按触发线约 ${firstPct.toFixed(2)}% / ${(P0 * (1 + firstPct / 100)).toFixed(3)}），日内资金 20% → 30%。`,
+      note: `${usPct == null ? `按昨夜美股涨跌估算下个交易日开盘约 ${gapExpectOpenPct.toFixed(2)}%（历史未消化口径不可用，非确定预测）` : `按未消化美股口径，预期开盘 ${gapExpectOpenPct.toFixed(2)}%`}。若实际开盘 ≤ ${triggerPct.toFixed(2)}%（即低于计划基准 ${P0.toFixed(3)} 的 ${triggerPct.toFixed(2)}%，明显不及预估开盘），常规第一档 ${buy[0].pct.toFixed(2)}% 会被直接跳过；此时不按固定价位等回踩，而以实际开盘价为第一买点（按触发线约 ${firstPct.toFixed(2)}% / ${(P0 * (1 + firstPct / 100)).toFixed(3)}），日内资金 20% → 30%。`,
     };
   })() : null;
 
@@ -5679,7 +5785,7 @@ function buildPremarketPlan(ctx, lastPlan, opts = {}) {
   const actualOpenPct = mode === 'live' && quote && quote.quoteDate === ctx.today && quote.open > 0
     ? (quote.open / P0 - 1) * 100 : null;
   const sellAnchorPct = actualOpenPct == null ? expectOpenPct : actualOpenPct;
-  const sellAnchor = actualOpenPct != null ? '实际开盘' : usPct == null ? '基准昨收（预测输入缺失）' : '预期开盘';
+  const sellAnchor = actualOpenPct != null ? '实际开盘' : mode === 'next' ? '明日基准（暂用今日收盘）' : usPct == null ? '基准昨收（预测输入缺失）' : '预期开盘';
   const s1 = clip((1 + sellAnchorPct / 100) * 1.005 * 100 - 100, -9, 9);
   const s2 = clip((1 + sellAnchorPct / 100) * 1.01 * 100 - 100, s1 + 0.2, 9.5);
   const held = !!(ctx.pos && ctx.pos.shares > 0);
@@ -6333,6 +6439,7 @@ async function getEtfMarketData() {
     positionPlan = buildEtfPositionPlan(klines, navMap, (quote && quote.price > 0) ? {
       price: quote.price, premiumPct: quote.premiumPct, iopv: quote.iopv, date: todayStr,
     } : null, panicSignal, usIdx, confirmClose);
+    positionPlan = applyMacroFreeze(positionPlan, new Date());
   } catch (e) { console.error('[etf-pos]', e.message); degraded.push('仓位计划'); }
 
   // 买点确认用指标（威廉%R / RSI / 布林带）；仅作买点过滤与展示，不生成卖出信号
@@ -6655,8 +6762,31 @@ app.get('/api/etf-track', async (req, res) => {
     ctx.action = buildEtfActionCard(ctx);
     const alerts = isAShareTradingTime() && data.session.trading ? buildEtfAlerts(ctx) : [];
 
+    // 挂单档位实时提示：与 scripts/etf-limit-order-advisor.js 共用同一套规则
+    const advBudget = Math.min(100000, Math.max(100, parseFloat(req.query.advBudget) || 6000));
+    const advFirstDone = req.query.advFirstDone === '1';
+    const avg5Vol = (() => {
+      const vs = ETF_KLINES.slice(-6, -1).map(k => k.volume).filter(v => v > 0);
+      return vs.length ? vs.reduce((a, b) => a + b, 0) / vs.length : null;
+    })();
+    const nowBj = orderAdvisor.beijingNow();
+    const orderAdvisorData = data.quote ? orderAdvisor.decide({
+      q: data.quote,
+      avg5Vol,
+      now: nowBj,
+      phase: orderAdvisor.marketPhase(nowBj),
+      budget: advBudget,
+      firstDone: advFirstDone,
+    }) : null;
+
+    // 辅助判断标准：用 9:30 正常交易的 501312 / 513520 估算 159509 复牌开盘涨跌幅
+    const proxyQuotes = await fetchEtfOpenProxies();
+    if (orderAdvisorData && proxyQuotes) {
+      orderAdvisorData.openEstimate = orderAdvisor.buildOpenEstimate(proxyQuotes, orderAdvisorData.base, orderAdvisorData.p1);
+    }
+
     const { usIdx: _usIdx, ...publicData } = data;
-    const payload = { success: true, ...publicData, bars: displayBars, pos, advice, alerts, todayBar, premCross, premarket, dayPlan: LAST_PREMARKET_PLAN, intradaySignals, action: ctx.action };
+    const payload = { success: true, ...publicData, bars: displayBars, pos, advice, alerts, todayBar, premCross, premarket, dayPlan: LAST_PREMARKET_PLAN, intradaySignals, action: ctx.action, orderAdvisor: orderAdvisorData };
     if (req.query.diag === '1') {
       payload.diag = {
         klineCount: ETF_KLINES.length,
